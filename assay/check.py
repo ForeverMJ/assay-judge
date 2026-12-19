@@ -54,7 +54,7 @@ def _place(program, path):
 
 
 def check(config, out, jobs=4, progress=print):
-    out = Path(out)
+    out = Path(out).resolve()             # tests run in the config's folder, so {bin} must be absolute
     out.mkdir(parents=True, exist_ok=True)
     base = Path(config.get("base", "."))
     program = (base / config["program"]).resolve()

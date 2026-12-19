@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -74,7 +75,12 @@ class QuickstartTests(unittest.TestCase):
         example = Path(__file__).resolve().parent.parent / "examples" / "quickstart"
         config = tomllib.loads((example / "checkup.toml").read_text()) | dict(base=str(example))
         with tempfile.TemporaryDirectory() as d:
-            s = summary(check(config, d, jobs=4, progress=lambda m: None))
+            here = os.getcwd()
+            os.chdir(d)                     # a relative --out, as in the GitHub Action
+            try:
+                s = summary(check(config, "out", jobs=4, progress=lambda m: None))
+            finally:
+                os.chdir(here)
         self.assertEqual(s["vacuous"], ["large-input"])
         self.assertEqual(sorted(s["matched_by_a_standin"]), ["counts-lines", "missing-file"])
         self.assertEqual(s["ignored"]["crash"], ["missing-file"])
