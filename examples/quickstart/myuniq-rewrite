@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""A hand-written rewrite of uniq with two mistakes: it ignores -c, and it crashes on a missing file."""
+import sys
+
+args = [a for a in sys.argv[1:] if a != "-c"]
+stream = open(args[0]) if args else sys.stdin
+last = None
+for line in stream:
+    if line != last:
+        sys.stdout.write(line)
+    last = line

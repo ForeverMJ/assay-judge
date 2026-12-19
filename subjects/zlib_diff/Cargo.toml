@@ -1,0 +1,16 @@
+[package]
+name = "assay-zdiff"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Placed inside a zlib-rs checkout at /w/assay-zdiff, so the zlib-rs under test is ../zlib-rs.
+[workspace]
+
+[dependencies]
+libz-rs-sys = { path = "../libz-rs-sys", default-features = false, features = ["std", "rust-allocator", "testing-prefix"] }
+libz-sys = { version = "1.1.29", default-features = false, features = ["zlib-ng"] }
+
+[profile.release]
+debug-assertions = true
+overflow-checks = true

@@ -1,0 +1,9 @@
+name = "uutils coreutils integration tests for head, revision bfdc87c"
+source = "$SUBJECTS/coreutils/src/uu/head/src/head.rs"
+build = "bash $ASSAY_HOME/subjects/coreutils/build.sh {source} {output}"
+build_timeout = 600
+
+[[judge]]
+name = "tests/by-util/test_head.rs"
+command = "bash $ASSAY_HOME/subjects/coreutils/judge.sh {output}"
+timeout = 120

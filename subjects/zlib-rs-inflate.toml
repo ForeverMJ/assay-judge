@@ -1,0 +1,11 @@
+name = "zlib-rs test suite, inflate.rs, revision ead6f42"
+source = "$SUBJECTS/zlib-rs/zlib-rs/src/inflate.rs"
+build = "bash $ASSAY_HOME/subjects/crate/build.sh {source} {output}"
+build_timeout = 900
+# test-libz-rs-sys allocates just over 4 GiB in one test
+command_memory_gib = 16
+
+[[judge]]
+name = "cargo test --workspace --features gz (debug)"
+command = "bash $ASSAY_HOME/subjects/crate/judge.sh {output}"
+timeout = 300

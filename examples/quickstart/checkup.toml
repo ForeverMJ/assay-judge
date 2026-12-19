@@ -1,0 +1,9 @@
+# Run from anywhere:  assay check examples/quickstart/checkup.toml --out /tmp/quickstart
+name = "quickstart: myuniq"
+program = "myuniq"                            # paths are relative to this file
+tests = ["counts-lines", "removes-duplicates", "counts-repeats", "missing-file", "writes-output-file", "large-input"]
+run = "sh tests/{test}.sh {bin}"             # exit 0 means the test passed
+timeout = 20
+
+[variants]
+"python rewrite" = "myuniq-rewrite"

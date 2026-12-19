@@ -1,0 +1,3 @@
+#!/bin/sh
+# The "migrated" program under test. Here it simply runs the system's uniq.
+exec /usr/bin/uniq "$@"

@@ -1,0 +1,124 @@
+# Assay (assay-judge)
+
+Your migration passed its tests. Would those tests also have passed a broken program?
+
+Assay checks the judge, not the code. A judge is whatever accepted the work: a test suite, a CI script, the acceptance check of a C-to-Rust translation. Assay runs it against programs that are wrong on purpose and lists every test that did not notice.
+
+From the report of `assay check examples/quickstart/checkup.toml --out /tmp/qs`:
+
+```text
+- 6 of 6 tests pass on the accepted program (2 runs each; the others are not checked further).
+- 1 test passes with every stand-in, so it cannot reject any program (often a test that skips itself in this environment).
+  - 1 of 1 that made the program crash instead of failing cleanly did not notice.
+  - 1 of 1 that made the program write a corrupted file did not notice.
+- 2 tests change verdict when the program is replaced by another build.
+```
+
+On the published acceptance tests of [C2SaferRust](findings/c2saferrust.md), a checkup found that the uniq tests cannot tell uniq from `cat`. Three tests across the seven tools pass whatever program they run, and eight change verdict when the same code is built with a newer compiler.
+
+Status: early (0.1). Linux only. Python 3.11 or later, no dependencies.
+
+## Try it
+
+```sh
+git clone https://github.com/ForeverMJ/assay-judge && cd assay-judge
+python3 -m assay check examples/quickstart/checkup.toml --out /tmp/qs
+```
+
+Or without cloning, with [uv](https://docs.astral.sh/uv/):
+
+```sh
+uvx --from git+https://github.com/ForeverMJ/assay-judge assay check checkup.toml --out checkup
+```
+
+The example takes under a second. It is a six-test suite for a small uniq, and each test's comment says what is wrong with it. The report is in `/tmp/qs/checkup.md`.
+
+## Check your own tests
+
+You need the accepted program, the names of the tests, and a command that runs one test against a folder holding the program. That is either a file:
+
+```toml
+# checkup.toml (paths are relative to this file)
+program = "target/debug/mytool"
+tests = ["basic", "errors"]              # or: tests_command = "a command printing one test name per line"
+run = "sh tests/{test}.sh {bin}"         # exit 0 = pass; {bin} = a folder holding the program under its own name
+timeout = 60
+
+[variants]                               # optional: other builds to compare
+"release" = "target/release/mytool"
+```
+
+or the same on the command line:
+
+```sh
+assay check --program target/debug/mytool --run 'sh tests/{test}.sh {bin}' \
+            --test basic --test errors --variant release=target/release/mytool --out checkup
+```
+
+Your tests must find the program through `{bin}`, for example by putting it first on `PATH` or by passing it as an argument.
+
+Each test that passes twice on the accepted program is run again:
+
+- **with stand-ins** in place of the program: one that exits 0, one that exits 1, one that crashes, and one that copies stdin to stdout. If a test passes with every stand-in, it cannot reject anything. If the whole suite passes with one of them, the suite cannot tell your program from that stand-in.
+- **with probes**: the real program behind a wrapper that changes one observable thing. The wrapper can drop stdout, drop stderr, flip the exit status, change the failure code, turn a failure into a crash, or corrupt the files the program wrote. A test that still passes never looked at that thing.
+- **with the other builds** you name, such as another compiler, a release profile or the original program. A test whose verdict changes depends on more than the program's source.
+
+The command prints a JSON summary, and writes `checkup.md` and the raw runs (`check.json`) to the output folder. The stand-ins and probes need `/usr/bin/python3` wherever the tests run (set `python` in the config to change it). If the tests run in a sandbox, mount `{bin}` there writable.
+
+## Use it from an agent
+
+The command line is the interface. An agent that can run shell commands can write a `checkup.toml`, run `assay check`, and read the JSON it prints. That JSON lists vacuous tests, the stand-ins the suite accepts, the probes each test ignored, and the tests whose verdict changes. Nothing needs to be installed beyond the `uvx` line above. [`docs/agents.md`](docs/agents.md) is a page to give the agent.
+
+## Measure a judge with mutants
+
+`assay audit` goes further when you have the source. It edits the accepted code one point at a time and rebuilds it. Edits that compile to the original binary are dropped, and the rest go to the judge. Every changed binary the judge accepts is listed, and functions where the judge noticed no change come first.
+
+```toml
+# judge.toml
+source = "src/lib.rs"
+build = "rustc -O --crate-type=cdylib {source} -o {output}"
+
+[[judge]]
+name = "tests"
+command = "./check.sh {output}"
+timeout = 60
+```
+
+```sh
+assay audit judge.toml --out audit --jobs 4 --limit 600
+```
+
+- `{source}` is the changed file and `{output}` the binary built from it. Several judges run in order, and a mutant stops at the first rejection.
+- Supported sources: Rust and C, plus Python parsed with the standard library; for Python, use `python3 -m assay.python {source} {output}` as the build step.
+- Before reporting a survivor, Assay builds it a second time. If that build matches the original binary, it is counted as unchanged; if it differs from the first build, the survivor is excluded as unstable.
+- The audit aborts if a judge rejects the unmodified code or if the build is not reproducible.
+- `--survivors-of DIR` asks a new judge only about what the old ones accepted.
+- The whole run is held under `--memory` (default 8G, via `systemd-run`), and each command under 4 GiB of address space (`command_memory_gib`).
+
+Reading the result:
+
+- **The rate is a lower bound.** Some survivors behave like the original on every valid input.
+- **A survivor is not a bug in your code.** It is a change the judge would not catch. To show a real miss, find an input where the accepted code and its reference disagree.
+- **A high rate is not proof of correctness.** Single-point edits are not every mistake a person or an agent makes.
+
+## Findings
+
+- [C2SaferRust](findings/c2saferrust.md): checkup of the acceptance tests of an LLM C-to-Rust translator.
+- [dr_wav](findings/dr_wav.md): mutation audit of an agent-translated audio decoder. A four-second differential check raised detection from 47% to 76%.
+- Issues found while auditing: [zlib-rs#654](https://github.com/trifectatechfoundation/zlib-rs/issues/654), [uutils/coreutils#17644](https://github.com/uutils/coreutils/issues/17644).
+
+The configurations behind these are in [`subjects/`](subjects/README.md).
+
+## Limits
+
+- **Platform and inputs:** Linux only, and command-line programs only. Library migrations need an API-level harness.
+- **What the probes see:** files are watched under the test's working directory (three levels deep) and on the command line. Dropping stdout or stderr buffers both outputs, so tests that depend on timing show n/a in those two columns.
+- **Granularity:** every finding is about one test. A suite can still catch a change that one of its tests ignores.
+
+## Development
+
+```sh
+python3 -m unittest
+```
+
+MIT license.

@@ -1,0 +1,13 @@
+# C2SaferRust's acceptance set for cat: the tests/cat/*.sh scripts that pass on the c2rust translation
+# (translate.py select_tests), checked against the LLM-rewritten program built with the paper's toolchain.
+name = "C2SaferRust cat (LLM version, nightly-2022-08-08)"
+program = "$SUBJECTS/c2saferrust/coreutils/src/cat/rust_WIP/target-2022/debug/cat"
+tests = ['cat-E', 'cat-proc', 'cat-self']
+run = "env SANDBOX_RW={bin} $ASSAY_HOME/subjects/sandbox.sh $SUBJECTS/c2saferrust/coreutils sh -c 'cd /tmp && exec /w/tests/cat/{test}.sh {bin}'"
+timeout = 60
+repeat = 2
+
+[variants]
+"c2rust translation" = "$SUBJECTS/c2saferrust/coreutils/src/cat/rust/target-2022/debug/cat"
+"LLM version, rustc 1.90" = "$SUBJECTS/c2saferrust/coreutils/src/cat/rust_WIP/target/debug/cat"
+"original C" = "$SUBJECTS/c2saferrust/coreutils/src/cat/c/cat"

@@ -1,0 +1,24 @@
+name = "dr_wav full acceptance, revision 26f3ad1"
+source = "$SUBJECTS/26f3ad1/whole/results/libraries/alaw/src/lib.rs"
+build = "bash $ASSAY_HOME/subjects/build_rust.sh {source} {output}"
+function_pattern = '\bfn\s+(\w+)|\bexport!\(\s*(\w+)\(|^\s*(?:query|\w+_codec)!\(\s*(\w+)'
+
+[[judge]]
+name = "gate"
+command = "bash $SUBJECTS/26f3ad1/whole/drwav/check.sh job {source} $BASELINES/alaw/original.so"
+timeout = 60
+
+[[judge]]
+name = "upstream"
+command = "bash $ASSAY_HOME/subjects/drwav_accept.sh upstream 26f3ad1 {output}"
+timeout = 120
+
+[[judge]]
+name = "downstream"
+command = "bash $ASSAY_HOME/subjects/drwav_accept.sh downstream 26f3ad1 {output}"
+timeout = 180
+
+[[judge]]
+name = "proofs"
+command = "bash $ASSAY_HOME/subjects/drwav_accept.sh proofs 26f3ad1 {output}"
+timeout = 180

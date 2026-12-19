@@ -1,0 +1,9 @@
+name = "dr_wav migration gate, revision 26f3ad1"
+source = "$SUBJECTS/26f3ad1/whole/results/libraries/alaw/src/lib.rs"
+build = "bash $ASSAY_HOME/subjects/build_rust.sh {source} {output}"
+function_pattern = '\bfn\s+(\w+)|\bexport!\(\s*(\w+)\(|^\s*(?:query|\w+_codec)!\(\s*(\w+)'
+
+[[judge]]
+name = "gate"
+command = "bash $SUBJECTS/26f3ad1/whole/drwav/check.sh job {source} $BASELINES/alaw/original.so"
+timeout = 60

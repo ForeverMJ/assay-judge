@@ -1,0 +1,7 @@
+# uutils coreutils (revision bfdc87c): the integration tests for head, checked against the multicall binary.
+name = "uutils coreutils head (revision bfdc87c)"
+program = "$SUBJECTS/coreutils/target/debug/coreutils"
+tests_command = "$ASSAY_HOME/subjects/uutils/list.sh $SUBJECTS/coreutils head"
+run = "$ASSAY_HOME/subjects/uutils/run.sh $SUBJECTS/coreutils {test} {bin}"
+timeout = 120
+repeat = 2

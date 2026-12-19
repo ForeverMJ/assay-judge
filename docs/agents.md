@@ -1,0 +1,60 @@
+# Using Assay from an agent
+
+Give this page to a coding agent that should check whether a test suite can tell a correct program
+from a broken one. Assay is a command-line tool; no server or plugin is needed.
+
+## Run it
+
+```sh
+uvx --from git+https://github.com/ForeverMJ/assay-judge assay check checkup.toml --out checkup
+# or, from a clone: python3 -m assay check checkup.toml --out checkup
+```
+
+## Write `checkup.toml`
+
+Find three things in the project:
+
+1. **The accepted program**: the built binary or script the tests exercise.
+2. **The test names**: a fixed list, or a command that prints one name per line.
+3. **How to run one test against a given copy of the program.** Assay puts the program, under its own file name, in a folder and passes that folder as `{bin}`. The test must use the program from there, usually by putting `{bin}` first on `PATH` or by passing a path such as `{bin}/mytool`. Exit 0 means the test passed.
+
+```toml
+program = "target/debug/mytool"                # relative to this file
+tests_command = "sh -c 'ls tests/*.sh | xargs -n1 basename | sed s/.sh$//'"
+run = "sh tests/{test}.sh {bin}"
+timeout = 60
+[variants]                                     # optional
+"release" = "target/release/mytool"
+```
+
+Common shapes for `run`:
+
+| Test setup | `run` |
+|---|---|
+| Shell scripts taking the program folder | `sh tests/{test}.sh {bin}` |
+| Scripts calling the program by name | `env PATH={bin}:/usr/bin:/bin sh tests/{test}.sh` |
+| A test runner given the binary path | `env MYTOOL={bin}/mytool cargo test --test cli -- --exact {test}` |
+| pytest calling the program by name | `env PATH={bin}:/usr/bin:/bin python -m pytest -q {test}` |
+
+Check the config first with one test and `--repeat 1`. If no test passes on the accepted program, Assay stops and prints the output of one run, which usually shows a wrong path.
+
+## Read the JSON on stdout
+
+| Key | Meaning |
+|---|---|
+| `vacuous` | Tests that pass with every stand-in, so they cannot reject anything. Report these first. |
+| `standins_the_suite_accepts` | Stand-ins the whole suite accepts, e.g. `echo stdin`: the suite cannot tell the program from `cat`. |
+| `matched_by_a_standin` | Tests whose expected result is also what a trivial program does on their inputs. Not wrong by themselves. |
+| `ignored.<probe>` | Tests that still pass after that change to the program's behaviour (`stdout`, `stderr`, `status`, `exit-code`, `crash`, `files`). |
+| `exercised.<probe>` | How many tests the change was actually made in; compare with `ignored`. |
+| `verdict_changes` | Tests whose verdict differs on another build. |
+| `failing`, `flaky` | Tests left out because they did not pass twice on the accepted program. |
+
+`checkup.md` in the output folder has the full table. When suggesting fixes, propose test changes
+that make each ignored probe noticed, e.g. compare stderr, check the exact exit code, or check
+the content of the written file.
+
+## Safety
+
+Assay runs the project's tests many times, with programs that crash or misbehave on purpose.
+Run it where the tests are safe to run, ideally in a sandbox or a container.
