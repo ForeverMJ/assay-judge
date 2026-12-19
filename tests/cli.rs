@@ -39,6 +39,25 @@ fn options_without_a_config() {
 }
 
 #[test]
+fn program_keeps_the_name_of_its_link() {
+    // a link named `hello` to a program that acts on the name it is called by, like a multicall binary
+    use std::os::unix::fs::PermissionsExt;
+    let d = assay_judge::TempDir::new("assay-cli-").unwrap();
+    let multicall = d.path().join("multicall");
+    std::fs::write(&multicall, "#!/bin/sh\n[ \"${0##*/}\" = hello ] && echo hi\n").unwrap();
+    std::fs::set_permissions(&multicall, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(&multicall, d.path().join("hello")).unwrap();
+    let out = assay()
+        .args(["check", "--run", "sh -c '[ \"$({bin}/hello)\" = hi ]'", "--test", "t", "--repeat", "1", "--program"])
+        .arg(d.path().join("hello"))
+        .arg("--out")
+        .arg(d.path().join("o"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
 fn missing_run_command_is_a_usage_error() {
     let out = assay().args(["check", "--program", "/bin/true", "--test", "t", "--out", "/nonexistent"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2));

@@ -45,7 +45,8 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
     let resolve = |p: &str| -> Result<PathBuf, String> {
         fs::canonicalize(base.join(p)).map_err(|_| format!("no program at {}", base.join(p).display()))
     };
-    let program = resolve(config["program"].as_str().ok_or("need a program")?)?;
+    let given = config["program"].as_str().ok_or("need a program")?;
+    let program = resolve(given)?;
     if !program.is_file() {
         return Err(format!("no program at {}", program.display()));
     }
@@ -53,6 +54,9 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
     let name = config["program_name"]
         .as_str()
         .map(str::to_string)
+        // the name it was given, not its link target's: a multicall binary such as /bin/true -> coreutils
+        // tells what to do from the name it is called by
+        .or_else(|| Path::new(given).file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| program.file_name().unwrap().to_string_lossy().into_owned());
     let timeout = config["timeout"].as_f64().unwrap_or(60.0);
     let repeat = config["repeat"].as_u64().unwrap_or(2) as usize;

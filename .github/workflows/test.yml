@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup target add x86_64-unknown-linux-musl && sudo apt-get install -y musl-tools
       - run: cargo build --release --locked --target x86_64-unknown-linux-musl
-      - run: file target/x86_64-unknown-linux-musl/release/assay | grep -q 'statically linked'
+      - run: file target/x86_64-unknown-linux-musl/release/assay | grep -Eq 'static(ally|-pie) linked'
       # the stand-ins and probes are the binary itself: nothing else is needed where the tests run
       - run: |
           cp target/x86_64-unknown-linux-musl/release/assay /tmp/assay
