@@ -27,6 +27,8 @@ else got=$(shasum -a 256 "$tmp/assay.tar.gz" | cut -d' ' -f1); fi
 [ "$want" = "$got" ] || { echo "checksum mismatch for assay-$target.tar.gz" >&2; exit 1; }
 tar -xzf "$tmp/assay.tar.gz" -C "$tmp"
 mkdir -p "$dir"
-install -m 755 "$tmp/assay" "$dir/assay"
+# a temporary name and a rename, so two installs at once never leave a half-written file
+install -m 755 "$tmp/assay" "$dir/.assay.$$"
+mv -f "$dir/.assay.$$" "$dir/assay"
 echo "installed $("$dir/assay" --version) to $dir/assay"
 case ":$PATH:" in *":$dir:"*) ;; *) echo "add $dir to PATH to run it as 'assay'" ;; esac

@@ -77,7 +77,7 @@ The stand-ins and probes are the assay binary itself, linked into `{bin}` under 
 
 On Claude Code older than 2.1.275, run `/plugin marketplace add ForeverMJ/assay-judge`, then `/plugin install assay-judge@assay-judge`.
 
-Then ask, for example, "check whether my tests would catch a broken build of this tool". The skill finds the program and the tests, writes `checkup.toml`, runs the checkup and explains the results. Other agents can do the same from [`docs/agents.md`](docs/agents.md), since the command line and its JSON output are the whole interface.
+Then ask, for example, "check whether my tests would catch a broken build of this tool". The skill finds the program and the tests, writes `checkup.toml`, runs the checkup and explains the results. Nothing else needs installing: on first use the plugin downloads the assay release that matches its version, checks its SHA-256 and keeps it in `~/.cache/assay-judge/`. Other agents can do the same from [`docs/agents.md`](docs/agents.md), since the command line and its JSON output are the whole interface.
 
 ## Use it in GitHub Actions
 
@@ -143,6 +143,6 @@ The configurations behind these are in [`subjects/`](subjects/README.md).
 cargo test
 ```
 
-Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed. Version 0.1 was written in Python; it is tagged `v0.1.0-python`.
+Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed. The plugin downloads the release named by the version in `.claude-plugin/plugin.json`, so raise that version only together with a release. Version 0.1 was written in Python; it is tagged `v0.1.0-python`.
 
 MIT license.

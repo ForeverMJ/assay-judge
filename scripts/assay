@@ -1,0 +1,16 @@
+#!/bin/sh
+# assay for the Claude Code plugin. On first use it downloads the release that matches the
+# plugin's version (checking its SHA-256) into ~/.cache/assay-judge/<version>, then runs it.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+version=v$(sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' "$root/.claude-plugin/plugin.json" | head -n 1)
+dir=${XDG_CACHE_HOME:-$HOME/.cache}/assay-judge/$version
+if [ ! -x "$dir/assay" ]; then
+  echo "assay-judge: downloading assay $version (first use only)" >&2
+  if ! ASSAY_VERSION=$version ASSAY_INSTALL_DIR=$dir sh "$root/install.sh" >/dev/null; then
+    echo "assay-judge: could not download assay $version; install it with" >&2
+    echo "  cargo install --git https://github.com/ForeverMJ/assay-judge --tag $version" >&2
+    exit 127
+  fi
+fi
+exec "$dir/assay" "$@"
