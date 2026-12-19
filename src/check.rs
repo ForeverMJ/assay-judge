@@ -1,0 +1,415 @@
+//! Checkup: find the tests that would accept a broken program, without editing any source.
+//!
+//! Every test that passes on the accepted program is run again with something put in the program's place:
+//! - stand-ins that do nothing useful (exit 0, exit 1, crash, echo stdin): a test that passes with one of
+//!   them does not need the program at all;
+//! - the real program behind a probe that changes one observable thing (stdout, stderr, exit status, the
+//!   exit code, a crash instead of a failure, written files): a test that still passes never looked at it;
+//! - other builds of the same program (another compiler, another profile, the original): a test whose
+//!   verdict changes depends on more than the program's source.
+use crate::exec::{capture, execute, round2, tail};
+use crate::pool::map_ordered;
+use crate::probe::{MARK, MODES, STANDINS};
+use crate::sha256_hex;
+use serde_json::{json, Map, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn place(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(|_| ()))
+}
+
+fn tests_of(config: &Value, base: &Path, timeout: f64) -> Result<Vec<String>, String> {
+    if let Some(list) = config["tests"].as_array() {
+        return Ok(list.iter().map(|t| t.as_str().map(str::to_string).unwrap_or_else(|| t.to_string())).collect());
+    }
+    let command = config["tests_command"].as_str().ok_or("need `tests` or `tests_command`")?;
+    let args = shlex::split(command).filter(|a| !a.is_empty()).ok_or(format!("cannot split `{command}`"))?;
+    let out = capture(&args, Some(base), timeout, None).map_err(|e| format!("tests_command failed: {e}"))?;
+    Ok(String::from_utf8_lossy(&out).split_whitespace().map(str::to_string).collect())
+}
+
+#[derive(Clone)]
+struct Job {
+    test: String,
+    kind: &'static str,
+    what: String,
+}
+
+pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) + Sync)) -> Result<Value, String> {
+    fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
+    // tests run in the config's folder, so every path handed to them must be absolute
+    let out = fs::canonicalize(out).map_err(|e| e.to_string())?;
+    let base = PathBuf::from(config["base"].as_str().unwrap_or("."));
+    let resolve = |p: &str| -> Result<PathBuf, String> {
+        fs::canonicalize(base.join(p)).map_err(|_| format!("no program at {}", base.join(p).display()))
+    };
+    let program = resolve(config["program"].as_str().ok_or("need a program")?)?;
+    if !program.is_file() {
+        return Err(format!("no program at {}", program.display()));
+    }
+    let run_command = config["run"].as_str().ok_or("need a run command")?.to_string();
+    let name = config["program_name"]
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| program.file_name().unwrap().to_string_lossy().into_owned());
+    let timeout = config["timeout"].as_f64().unwrap_or(60.0);
+    let repeat = config["repeat"].as_u64().unwrap_or(2) as usize;
+    let mut variants: Vec<(String, PathBuf)> = Vec::new();
+    for (k, v) in config["variants"].as_object().into_iter().flatten() {
+        let path = v.as_str().ok_or(format!("variant {k} needs a path"))?;
+        variants.push((k.clone(), resolve(path)?));
+    }
+    let tests = tests_of(config, &base, timeout)?;
+    let work = out.join("work");
+    let _ = fs::remove_dir_all(&work);
+    fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    // one copy of this binary on the output's file system, so every stand-in can be a hard link
+    let me = work.join("assay");
+    place(&crate::standin_binary()?, &me).map_err(|e| format!("cannot copy assay: {e}"))?;
+    let counter = AtomicUsize::new(0);
+
+    let run = |job: &Job| -> Value {
+        let folder = work.join(counter.fetch_add(1, Ordering::Relaxed).to_string());
+        let bindir = folder.join("bin");
+        let hidden = bindir.join(".assay");
+        let entry = bindir.join(&name);
+        let prepared: std::io::Result<()> = (|| {
+            fs::create_dir_all(&hidden)?;
+            match job.kind {
+                "real" => {
+                    let from = if job.what == "accepted" {
+                        &program
+                    } else {
+                        &variants.iter().find(|v| v.0 == job.what).unwrap().1
+                    };
+                    place(from, &entry)
+                }
+                _ => {
+                    if job.kind == "probe" {
+                        fs::create_dir_all(hidden.join("real"))?;
+                        place(&program, &hidden.join("real").join(&name))?;
+                    }
+                    let mode = if job.kind == "probe" { format!("probe {}", job.what) } else { job.what.clone() };
+                    fs::write(hidden.join("mode"), format!("{MARK}\n{mode}\n"))?;
+                    place(&me, &entry)
+                }
+            }
+        })();
+        let (b, t) = (bindir.display().to_string(), job.test.clone());
+        let r = match prepared {
+            Ok(()) => execute(&run_command, timeout, Some(&base), &[("bin", &b), ("test", &t)]),
+            Err(e) => crate::exec::Outcome { code: Some(127), log: format!("cannot prepare {}: {e}", bindir.display()), seconds: 0.0 },
+        };
+        let mut applied: Vec<String> = if job.kind == "probe" {
+            fs::read_to_string(hidden.join("log")).unwrap_or_default().split_whitespace().map(str::to_string).collect()
+        } else {
+            vec![]
+        };
+        applied.sort();
+        applied.dedup();
+        let _ = fs::remove_dir_all(&folder);
+        json!({
+            "test": job.test, "kind": job.kind, "what": job.what, "exit": r.code,
+            "seconds": round2(r.seconds), "applied": applied,
+            "log": if r.code != Some(0) { tail(&r.log, 400) } else { String::new() },
+        })
+    };
+    let job = |test: &str, kind: &'static str, what: &str| Job { test: test.into(), kind, what: what.into() };
+
+    let mut first: Vec<Job> = Vec::new();
+    for t in &tests {
+        first.extend((0..repeat).map(|_| job(t, "real", "accepted")));
+    }
+    for t in &tests {
+        first.extend(variants.iter().map(|v| job(t, "real", &v.0)));
+    }
+    let mut records = map_ordered(&first, jobs, run, |_, _| {});
+    let passes = |t: &str, rs: &[Value]| {
+        rs.iter().filter(|r| r["test"] == t && r["what"] == "accepted").all(|r| r["exit"] == 0)
+    };
+    let passing: Vec<String> = tests.iter().filter(|t| passes(t, &records)).cloned().collect();
+    if passing.is_empty() {
+        let _ = fs::remove_dir_all(&work);
+        let r = records.iter().find(|r| r["what"] == "accepted");
+        let (t, log) = r.map(|r| (r["test"].as_str().unwrap_or(""), r["log"].as_str().unwrap_or(""))).unwrap_or(("", ""));
+        return Err(format!(
+            "no test passes on the accepted program, so there is nothing to check. Output of `{t}`:\n{log}"
+        ));
+    }
+    progress(&format!("{} of {} tests pass on the accepted program; checking them", passing.len(), tests.len()));
+
+    let mut second: Vec<Job> = Vec::new();
+    for t in &passing {
+        second.extend(STANDINS.iter().map(|s| job(t, "standin", s)));
+    }
+    for t in &passing {
+        second.extend(["through", "buffered"].iter().chain(MODES.iter()).map(|m| job(t, "probe", m)));
+    }
+    records.extend(map_ordered(&second, jobs, run, |_, _| {}));
+    let _ = fs::remove_dir_all(&work);
+
+    let mut vmap = Map::new();
+    for (k, v) in &variants {
+        vmap.insert(k.clone(), json!(v.display().to_string()));
+    }
+    let digest = sha256_hex(&fs::read(&program).map_err(|e| e.to_string())?);
+    let result = json!({
+        "name": config["name"].as_str().unwrap_or(&name), "program": program.display().to_string(),
+        "programSha256": digest, "variants": vmap, "run": run_command, "repeat": repeat,
+        "tests": tests, "records": records,
+    });
+    fs::write(out.join("check.json"), serde_json::to_string_pretty(&result).unwrap()).map_err(|e| e.to_string())?;
+    Ok(result)
+}
+
+pub struct Row {
+    pub test: String,
+    pub baseline: &'static str,
+    pub standins: Vec<(String, bool)>,
+    pub probes: Vec<(String, &'static str)>,
+    pub variants: Vec<(String, bool)>,
+}
+
+impl Row {
+    pub fn standin(&self, s: &str) -> Option<bool> {
+        self.standins.iter().find(|x| x.0 == s).map(|x| x.1)
+    }
+    pub fn probe(&self, m: &str) -> Option<&'static str> {
+        self.probes.iter().find(|x| x.0 == m).map(|x| x.1)
+    }
+    pub fn variant(&self, v: &str) -> Option<bool> {
+        self.variants.iter().find(|x| x.0 == v).map(|x| x.1)
+    }
+}
+
+/// Per test: baseline verdict, stand-ins that pass, what each probe found, variant verdicts.
+pub fn classify(result: &Value) -> Vec<Row> {
+    let records = result["records"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let s = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let mut rows = Vec::new();
+    for t in result["tests"].as_array().into_iter().flatten() {
+        let rs: Vec<&Value> = records.iter().filter(|r| r["test"] == *t).collect();
+        let base: Vec<bool> = rs.iter().filter(|r| r["kind"] == "real" && r["what"] == "accepted").map(|r| r["exit"] == 0).collect();
+        let baseline = if base.iter().all(|&x| x) {
+            "pass"
+        } else if base.iter().all(|&x| !x) {
+            "fail"
+        } else {
+            "flaky"
+        };
+        let mut row = Row { test: s(t), baseline, standins: vec![], probes: vec![], variants: vec![] };
+        for r in &rs {
+            if r["kind"] == "real" && r["what"] != "accepted" {
+                row.variants.push((s(&r["what"]), r["exit"] == 0));
+            } else if r["kind"] == "standin" {
+                row.standins.push((s(&r["what"]), r["exit"] == 0));
+            }
+        }
+        let probe = |m: &str| rs.iter().find(|r| r["kind"] == "probe" && r["what"] == m);
+        if probe("through").is_some() {
+            for m in MODES {
+                let (Some(r), Some(control)) = (probe(m), probe(if matches!(m, "stdout" | "stderr") { "buffered" } else { "through" }))
+                else {
+                    continue;
+                };
+                let applied = r["applied"].as_array().is_some_and(|a| a.iter().any(|x| x == m));
+                let verdict = if control["exit"] != 0 {
+                    "n/a"
+                } else if !applied {
+                    "not exercised"
+                } else if r["exit"] == 0 {
+                    "ignored"
+                } else {
+                    "noticed"
+                };
+                row.probes.push((m.to_string(), verdict));
+            }
+        }
+        rows.push(row);
+    }
+    rows
+}
+
+/// The findings as plain data, for scripts and agents.
+pub fn summary(result: &Value) -> Value {
+    let rows = classify(result);
+    let passing: Vec<&Row> = rows.iter().filter(|r| r.baseline == "pass").collect();
+    let names = |rs: Vec<&Row>| rs.iter().map(|r| r.test.clone()).collect::<Vec<_>>();
+    let vacuous: Vec<&Row> =
+        passing.iter().copied().filter(|r| !r.standins.is_empty() && r.standins.iter().all(|s| s.1)).collect();
+    let vacuous_names = names(vacuous.clone());
+    let trivial: Vec<&Row> = passing
+        .iter()
+        .copied()
+        .filter(|r| r.standins.iter().any(|s| s.1) && !vacuous_names.contains(&r.test))
+        .collect();
+    let accepted: Vec<&str> = STANDINS
+        .iter()
+        .copied()
+        .filter(|x| !passing.is_empty() && !passing.iter().any(|r| r.standin(x) == Some(false)))
+        .collect();
+    let mut ignored = Map::new();
+    let mut exercised = Map::new();
+    for m in MODES {
+        ignored.insert(m.into(), json!(names(passing.iter().copied().filter(|r| r.probe(m) == Some("ignored")).collect())));
+        let n = passing.iter().filter(|r| matches!(r.probe(m), Some("ignored" | "noticed"))).count();
+        exercised.insert(m.into(), json!(n));
+    }
+    let mut changes = Map::new();
+    for r in rows.iter().filter(|r| r.baseline != "flaky") {
+        let flips: Vec<&String> = r.variants.iter().filter(|v| v.1 != (r.baseline == "pass")).map(|v| &v.0).collect();
+        if !flips.is_empty() {
+            changes.insert(r.test.clone(), json!(flips));
+        }
+    }
+    json!({
+        "tests": rows.len(), "passing": passing.len(),
+        "failing": names(rows.iter().filter(|r| r.baseline == "fail").collect()),
+        "flaky": names(rows.iter().filter(|r| r.baseline == "flaky").collect()),
+        "vacuous": vacuous_names, "matched_by_a_standin": names(trivial),
+        "standins_the_suite_accepts": accepted, "ignored": ignored, "exercised": exercised,
+        "verdict_changes": changes,
+    })
+}
+
+fn plural(k: usize, one: &str, many: &str) -> String {
+    format!("{k} {}", if k == 1 { one } else { many })
+}
+
+pub fn markdown(result: &Value) -> String {
+    let rows = classify(result);
+    let s = summary(result);
+    let list = |v: &Value| v.as_array().map(|a| a.len()).unwrap_or(0);
+    let passing = rows.iter().filter(|r| r.baseline == "pass").count();
+    let (vacuous, trivial) = (list(&s["vacuous"]), list(&s["matched_by_a_standin"]));
+    let accepted: Vec<&str> = s["standins_the_suite_accepts"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    let has_variants = result["variants"].as_object().is_some_and(|v| !v.is_empty());
+    let mut l = vec![
+        format!("# Judge checkup: {}", result["name"].as_str().unwrap_or("")),
+        String::new(),
+        format!(
+            "Program `{}`, SHA-256 `{}…`.",
+            result["program"].as_str().unwrap_or(""),
+            result["programSha256"].as_str().unwrap_or("").chars().take(16).collect::<String>()
+        ),
+        String::new(),
+        format!(
+            "- **{passing} of {} pass** on the accepted program ({} runs each; the others are not checked further).",
+            plural(rows.len(), "test", "tests"),
+            result["repeat"]
+        ),
+        format!(
+            "- **{} with every stand-in**, so {} reject any program (often a test that skips itself in this environment).",
+            plural(vacuous, "test passes", "tests pass"),
+            if vacuous == 1 { "it cannot" } else { "they cannot" }
+        ),
+        format!(
+            "- {} with at least one stand-in: on their inputs the right answer is also what a trivial program does, \
+             so on their own they cannot tell the program from it.",
+            plural(trivial, "more test passes", "more tests pass")
+        ),
+        if accepted.is_empty() {
+            "- The suite as a whole rejects every stand-in.".into()
+        } else {
+            format!(
+                "- **The suite as a whole accepts the stand-in{} {}**.",
+                if accepted.len() > 1 { "s" } else { "" },
+                accepted.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", ")
+            )
+        },
+        "- Probes (each line counts the tests in which that change was actually made):".into(),
+    ];
+    let labels = [
+        ("stdout", "lose its standard output"),
+        ("stderr", "lose its error messages"),
+        ("status", "exit with the opposite status"),
+        ("exit-code", "fail with a different exit code"),
+        ("crash", "crash instead of failing cleanly"),
+        ("files", "write a corrupted file"),
+    ];
+    for (m, label) in labels {
+        l.push(format!(
+            "  - **{} of {}** that made the program {label} did not notice.",
+            list(&s["ignored"][m]),
+            s["exercised"][m]
+        ));
+    }
+    if has_variants {
+        let n = s["verdict_changes"].as_object().map(Map::len).unwrap_or(0);
+        l.push(format!(
+            "- **{} verdict** when the program is replaced by another build.",
+            plural(n, "test changes", "tests change")
+        ));
+    }
+    l.extend([
+        String::new(),
+        "## Tests".into(),
+        String::new(),
+        "Stand-ins: ✗ the test rejected it, **pass** the test accepted it. Probes: ✓ noticed, **ignored** the change \
+         was made and the test still passed, · nothing to change (e.g. the program wrote no stderr), n/a the wrapper \
+         alone broke the test."
+            .into(),
+        String::new(),
+        format!("| Test | Baseline | {} | {} |", STANDINS.join(" | "), MODES.join(" | ")),
+        format!("|---|---|{}", "---|".repeat(STANDINS.len() + MODES.len())),
+    ]);
+    for r in &rows {
+        let mut cells: Vec<String> = STANDINS
+            .iter()
+            .map(|x| match r.standin(x) {
+                Some(true) => "**pass**".into(),
+                Some(false) => "✗".into(),
+                None => String::new(),
+            })
+            .collect();
+        cells.extend(MODES.iter().map(|m| {
+            match r.probe(m) {
+                Some("noticed") => "✓",
+                Some("ignored") => "**ignored**",
+                Some("not exercised") => "·",
+                Some(other) => other,
+                None => "",
+            }
+            .to_string()
+        }));
+        l.push(format!("| `{}` | {} | {} |", r.test, r.baseline, cells.join(" | ")));
+    }
+    if has_variants {
+        let names: Vec<&String> = result["variants"].as_object().unwrap().keys().collect();
+        l.extend([
+            String::new(),
+            "## Other builds".into(),
+            String::new(),
+            format!("| Test | accepted | {} |", names.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" | ")),
+            format!("|---|---|{}", "---|".repeat(names.len())),
+        ]);
+        for r in &rows {
+            let cells: Vec<String> = names
+                .iter()
+                .map(|v| {
+                    let ok = r.variant(v).unwrap_or(false);
+                    let c = if ok { "pass" } else { "fail" };
+                    if ok != (r.baseline == "pass") { format!("**{c}**") } else { c.to_string() }
+                })
+                .collect();
+            l.push(format!("| `{}` | {} | {} |", r.test, r.baseline, cells.join(" | ")));
+        }
+        l.extend([String::new(), "Bold: differs from the accepted program.".into()]);
+    }
+    l.extend([
+        String::new(),
+        "## Reading this".into(),
+        String::new(),
+        "- A test that passes with every stand-in decides nothing. One that passes with some of them is not wrong, \
+         but it adds nothing against the mistakes those stand-ins stand for."
+            .into(),
+        "- *ignored* is per test: a suite can still be strong if other tests notice the same change.".into(),
+        "- To drop stdout or stderr the probe holds that output until the program exits; tests that depend on \
+         timing or on the order of stdout and stderr then show n/a in those two columns."
+            .into(),
+        "- Files are watched only under the working directory (three levels) and on the command line.".into(),
+    ]);
+    l.join("\n") + "\n"
+}

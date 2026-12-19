@@ -2,7 +2,7 @@
 name: assay-judge
 description: Check whether a project's tests would also accept a broken program. Runs the tests against do-nothing stand-ins, against the real program with one output channel changed (stdout, stderr, exit status, crash, written files), and against other builds; reports vacuous tests and what each test never looks at. Use when asked how trustworthy a test suite, CI check or migration acceptance check is, or before relying on "all tests pass" for a rewrite or port of a command-line program.
 argument-hint: "[path to the program or the test folder]"
-allowed-tools: Bash(uvx --from git+https://github.com/ForeverMJ/assay-judge assay *)
+allowed-tools: Bash(assay check *)
 ---
 
 # Check a test suite with assay-judge
@@ -42,11 +42,19 @@ timeout = 60
 ## 3. Run it
 
 ```sh
-uvx --from git+https://github.com/ForeverMJ/assay-judge assay check checkup.toml --out assay-checkup --jobs 4
+assay check checkup.toml --out assay-checkup --jobs 4
+```
+
+If `assay` is not on `PATH`, ask the user before installing it: the install script downloads a binary
+from the project's GitHub releases, checks its SHA-256 and puts it in `~/.local/bin`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ForeverMJ/assay-judge/main/install.sh | sh
+# or, with a Rust toolchain: cargo install --git https://github.com/ForeverMJ/assay-judge
 ```
 
 Try one test with `--repeat 1` first. If no test passes on the accepted program, Assay stops and shows
-the output of one run; fix the `run` command and try again. Needs Linux and Python 3.11 or later.
+the output of one run; fix the `run` command and try again. Runs on Linux and macOS.
 
 ## 4. Report
 

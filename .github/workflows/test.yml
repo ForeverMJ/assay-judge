@@ -2,18 +2,14 @@ name: test
 on: [push, pull_request]
 jobs:
   test:
-    runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ["3.11", "3.12", "3.13"]
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - run: python -m unittest -v
-      - run: python -m assay check examples/quickstart/checkup.toml --out /tmp/qs
-      - run: pip install . && assay --version
+      - run: cargo test --locked
+      - run: cargo run --locked -q -- check examples/quickstart/checkup.toml --out /tmp/qs
 
   action:
     runs-on: ubuntu-latest
@@ -23,6 +19,7 @@ jobs:
         uses: ./
         with:
           config: examples/quickstart/checkup.toml
+          from-source: true
       - run: test "${{ steps.assay.outputs.vacuous }}" = 1
       - id: strict
         uses: ./
@@ -31,4 +28,18 @@ jobs:
           config: examples/quickstart/checkup.toml
           out: strict
           fail-on: vacuous
+          from-source: true
       - run: test "${{ steps.strict.outcome }}" = failure
+
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add x86_64-unknown-linux-musl && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked --target x86_64-unknown-linux-musl
+      - run: file target/x86_64-unknown-linux-musl/release/assay | grep -q 'statically linked'
+      # the stand-ins and probes are the binary itself: nothing else is needed where the tests run
+      - run: |
+          cp target/x86_64-unknown-linux-musl/release/assay /tmp/assay
+          docker run --rm -v /tmp/assay:/assay:ro -v "$PWD/examples/quickstart:/qs:ro" alpine:3 \
+            /assay check /qs/checkup.toml --out /tmp/out --repeat 1

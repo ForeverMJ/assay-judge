@@ -1,8 +1,13 @@
-"""Single-point mutations for Python, located with the standard parser."""
-import ast
-from bisect import bisect_right
+"""Single-point mutations for Python sources, located with CPython's own parser.
 
-from .mutate import Mutant
+Embedded in the assay binary and run with the Python that the audited code uses:
+    python3 -I -c SCRIPT generate      source on stdin; prints the mutants as JSON (UTF-8 byte offsets)
+    python3 -I -c SCRIPT normalize SOURCE OUTPUT
+"""
+import ast
+import json
+import sys
+from bisect import bisect_right
 
 COMPARE = {ast.Eq: "!=", ast.NotEq: "==", ast.Lt: "<=", ast.LtE: "<", ast.Gt: ">=", ast.GtE: ">",
            ast.Is: "is not", ast.IsNot: "is", ast.In: "not in", ast.NotIn: "in"}
@@ -84,8 +89,10 @@ def generate(source):
             visit(child, function)
 
     visit(tree, "<top>")
-    return [Mutant(i, operator, start, end, text, bisect_right(lines, start), function)
-            for i, (start, end, operator, text, function) in enumerate(sorted(set(found)))]
+    nbytes = lambda i: len(source[:i].encode())
+    return [dict(operator=operator, start=nbytes(start), end=nbytes(end), replacement=text,
+                 line=bisect_right(lines, start), function=function)
+            for start, end, operator, text, function in sorted(set(found))]
 
 
 def normalize(source):
@@ -98,7 +105,10 @@ def normalize(source):
     return repr(strip(compile(source, "source", "exec", dont_inherit=True))).encode()
 
 
-if __name__ == "__main__":                    # a build step: python3 -m assay.python SOURCE OUTPUT
-    import sys
-    from pathlib import Path
-    Path(sys.argv[2]).write_bytes(normalize(Path(sys.argv[1]).read_text()))
+if sys.argv[1] == "generate":
+    json.dump(generate(sys.stdin.buffer.read().decode()), sys.stdout, ensure_ascii=False)
+elif sys.argv[1] == "normalize":
+    with open(sys.argv[2], encoding="utf-8") as f:
+        text = f.read()
+    with open(sys.argv[3], "wb") as f:
+        f.write(normalize(text))

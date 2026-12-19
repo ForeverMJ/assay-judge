@@ -6,8 +6,13 @@ from a broken one. Assay is a command-line tool; no server or plugin is needed.
 ## Run it
 
 ```sh
-uvx --from git+https://github.com/ForeverMJ/assay-judge assay check checkup.toml --out checkup
-# or, from a clone: python3 -m assay check checkup.toml --out checkup
+assay check checkup.toml --out checkup
+```
+
+If `assay` is not installed, install it (ask the user first; it downloads a binary from GitHub releases):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ForeverMJ/assay-judge/main/install.sh | sh   # or: cargo install --git https://github.com/ForeverMJ/assay-judge
 ```
 
 ## Write `checkup.toml`

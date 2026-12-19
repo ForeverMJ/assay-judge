@@ -1,0 +1,52 @@
+//! The command line as users and CI call it.
+use std::path::Path;
+use std::process::Command;
+
+fn assay() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_assay"))
+}
+
+#[test]
+fn relative_out_and_fail_on() {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/quickstart/checkup.toml");
+    let d = assay_judge::TempDir::new("assay-cli-").unwrap();
+    // a relative --out, as the GitHub Action passes it: tests run elsewhere, so it must be resolved first
+    let ok = assay().arg("check").arg(&example).args(["--out", "rel"]).current_dir(d.path()).output().unwrap();
+    assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
+    let summary: serde_json::Value = serde_json::from_slice(&ok.stdout).unwrap();
+    assert_eq!(summary["vacuous"], serde_json::json!(["large-input"]));
+    assert!(d.path().join("rel/checkup.md").is_file());
+
+    let strict = assay().arg("check").arg(&example).args(["--out", "strict", "--fail-on", "vacuous"])
+        .current_dir(d.path()).env_remove("GITHUB_ACTIONS").output().unwrap();
+    assert_eq!(strict.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&strict.stderr).contains("assay: 1 test passes with every stand-in: large-input"));
+}
+
+#[test]
+fn options_without_a_config() {
+    let d = assay_judge::TempDir::new("assay-cli-").unwrap();
+    let out = assay()
+        .args(["check", "--program", "/bin/true", "--run", "sh -c '{bin}/true'", "--test", "t", "--repeat", "1", "--out"])
+        .arg(d.path().join("o"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let summary: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    // `true` exits 0 like the `exit 0` stand-in, and the test looks at nothing else
+    assert_eq!(summary["matched_by_a_standin"], serde_json::json!(["t"]));
+    assert_eq!(summary["standins_the_suite_accepts"], serde_json::json!(["exit 0", "echo stdin"]));
+}
+
+#[test]
+fn missing_run_command_is_a_usage_error() {
+    let out = assay().args(["check", "--program", "/bin/true", "--test", "t", "--out", "/nonexistent"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("run"));
+}
+
+#[test]
+fn version() {
+    let out = assay().arg("--version").output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), format!("assay {}", env!("CARGO_PKG_VERSION")));
+}

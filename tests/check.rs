@@ -1,0 +1,97 @@
+use assay_judge::check::{check, classify, markdown, summary};
+use assay_judge::TempDir;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::Path;
+
+
+const PROGRAM: &str = "#!/bin/sh\n# greets; any option is an error\ncase \"$1\" in -*) echo \"greet: bad option $1\" >&2; exit 2;; esac\necho hello > \"${2:-/dev/null}\"\necho hello\n";
+
+const TESTS: [(&str, &str); 7] = [
+    ("vacuous", "greet x || true\nexit 0"),                     // never looks at the program's result
+    ("status", "greet x"),                                      // only checks that it succeeds
+    ("stdout", "[ \"$(greet x)\" = hello ]"),                   // checks the output
+    ("rejects", "greet -q 2>/dev/null && exit 1; exit 0"),      // a crash would do
+    ("message", "greet -q 2>err; [ $? = 2 ] && grep -q \"bad option\" err"),
+    ("file", "greet x out >/dev/null && [ \"$(cat out)\" = hello ]"),
+    ("broken", "exit 1"),                                       // fails on the real program
+];
+
+fn quiet(_: &str) {}
+
+fn executable(path: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// The stand-ins are the assay binary; in `cargo test` the running program is the test harness.
+fn with_assay_binary<T>(f: impl FnOnce() -> T) -> T {
+    assay_judge::set_standin_binary(env!("CARGO_BIN_EXE_assay").into());
+    f()
+}
+
+#[test]
+fn classification() {
+    with_assay_binary(|| {
+        let d = TempDir::new("assay-test-").unwrap();
+        let p = d.path();
+        executable(&p.join("greet"), PROGRAM);
+        executable(&p.join("other/greet"), &PROGRAM.replace("hello", "hullo"));
+        for (name, body) in TESTS {
+            fs::write(p.join(format!("{name}.sh")), format!("#!/bin/sh\nPATH=\"$1:$PATH\"\ncd \"$(mktemp -d)\"\n{body}\n")).unwrap();
+        }
+        let config = json!({
+            "program": p.join("greet"), "tests": TESTS.iter().map(|t| t.0).collect::<Vec<_>>(), "repeat": 1,
+            "run": format!("sh {}/{{test}}.sh {{bin}}", p.display()), "timeout": 20,
+            "variants": {"other": p.join("other/greet")},
+        });
+        let result = check(&config, &p.join("out"), 4, &quiet).unwrap();
+        let rows = classify(&result);
+        let row = |t: &str| rows.iter().find(|r| r.test == t).unwrap();
+        assert_eq!(row("broken").baseline, "fail");
+        assert_eq!(row("vacuous").standin("exit 0"), Some(true));
+        assert_eq!(row("rejects").standin("exit 1"), Some(true));
+        assert!(row("stdout").standins.iter().all(|s| !s.1));
+        assert_eq!(row("status").probe("stdout"), Some("ignored"));
+        assert_eq!(row("stdout").probe("stdout"), Some("noticed"));
+        assert_eq!(row("rejects").probe("crash"), Some("ignored"));
+        assert_eq!(row("message").probe("crash"), Some("noticed"));
+        assert_eq!(row("message").probe("exit-code"), Some("noticed"));
+        assert_eq!(row("rejects").probe("stderr"), Some("ignored"));
+        assert_eq!(row("message").probe("stderr"), Some("noticed"));
+        assert_eq!(row("stdout").probe("crash"), Some("not exercised"));
+        assert_eq!(row("file").probe("files"), Some("noticed"));
+        assert_eq!(row("status").probe("files"), Some("not exercised"));
+        assert_eq!(row("stdout").variant("other"), Some(false));
+        assert_eq!(row("status").variant("other"), Some(true));
+        let report = markdown(&result);
+        assert!(report.contains("**1 test passes with every stand-in**"), "{report}");
+        assert!(report.contains("rejects every stand-in"));
+    })
+}
+
+#[test]
+fn quickstart_finds_what_its_comments_say() {
+    with_assay_binary(|| {
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/quickstart");
+        let text = fs::read_to_string(example.join("checkup.toml")).unwrap();
+        let mut config = assay_judge::config_value(&text).unwrap();
+        config["base"] = json!(example);
+        let d = TempDir::new("assay-test-").unwrap();
+        let s = summary(&check(&config, &d.path().join("out"), 4, &quiet).unwrap());
+        let strings = |v: &Value| {
+            let mut x: Vec<String> = v.as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect();
+            x.sort();
+            x
+        };
+        assert_eq!(strings(&s["vacuous"]), ["large-input"]);
+        assert_eq!(strings(&s["matched_by_a_standin"]), ["counts-lines", "missing-file"]);
+        assert_eq!(strings(&s["ignored"]["crash"]), ["missing-file"]);
+        assert_eq!(strings(&s["ignored"]["files"]), ["writes-output-file"]);
+        let mut changes: Vec<&String> = s["verdict_changes"].as_object().unwrap().keys().collect();
+        changes.sort();
+        assert_eq!(changes, ["counts-repeats", "writes-output-file"]);
+    })
+}

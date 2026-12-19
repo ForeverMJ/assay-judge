@@ -20,7 +20,7 @@ git clone https://github.com/vikramnitin9/c2saferrust $SUBJECTS/c2saferrust
 git -C $SUBJECTS/c2saferrust checkout e8d5c3a
 # build src/<tool>/c, src/<tool>/rust and src/<tool>/rust_WIP as the repository describes;
 # the paper's toolchain is nightly-2022-08-08, and its builds are expected in target-2022/
-python3 -m assay check subjects/c2saferrust/uniq.toml --out out/c2saferrust-uniq
+assay check subjects/c2saferrust/uniq.toml --out out/c2saferrust-uniq
 ```
 
 The test list per tool is the one C2SaferRust's `translate.py` would select: the `tests/<tool>/*.sh`
@@ -32,7 +32,7 @@ scripts that pass on the c2rust translation. Result: [findings/c2saferrust.md](.
 git clone https://github.com/uutils/coreutils $SUBJECTS/coreutils && git -C $SUBJECTS/coreutils checkout bfdc87c
 (cd $SUBJECTS/coreutils && cargo build --no-default-features --features "uniq head" \
    && cargo test --no-default-features --features "uniq head" --no-run)
-python3 -m assay check subjects/uutils/uniq.toml --out out/uutils-uniq
+assay check subjects/uutils/uniq.toml --out out/uutils-uniq
 ```
 
 The mutation audits (`coreutils-uniq.toml`, `coreutils-head.toml`) also need

@@ -16,9 +16,12 @@ inputs:
   fail-on:
     description: "Fail the step when the checkup finds: none, vacuous (tests that pass with every stand-in), or suite (also stand-ins the whole suite accepts)."
     default: none
-  python:
-    description: Python 3.11 or later used to run Assay.
-    default: python3
+  version:
+    description: Release to download, e.g. v0.2.0. Default the release this action is pinned to, or the latest one.
+    default: ""
+  from-source:
+    description: Build assay from the action's own source with cargo instead of downloading a release.
+    default: "false"
 outputs:
   summary:
     description: The JSON summary printed by assay check.
@@ -29,6 +32,26 @@ outputs:
 runs:
   using: composite
   steps:
+    - id: install
+      shell: bash
+      env:
+        ASSAY_REF: ${{ github.action_ref }}
+        ASSAY_VERSION: ${{ inputs.version }}
+        ASSAY_FROM_SOURCE: ${{ inputs.from-source }}
+      run: |
+        set -euo pipefail
+        bin="$RUNNER_TEMP/assay-bin"
+        mkdir -p "$bin"
+        version="$ASSAY_VERSION"
+        if [ -z "$version" ] && [[ "$ASSAY_REF" =~ ^v[0-9] ]]; then version="$ASSAY_REF"; fi
+        if [ "$ASSAY_FROM_SOURCE" != true ] && ASSAY_VERSION="$version" ASSAY_INSTALL_DIR="$bin" sh "$GITHUB_ACTION_PATH/install.sh"; then
+          :
+        else
+          echo "building assay from source"
+          cargo build --release --locked --manifest-path "$GITHUB_ACTION_PATH/Cargo.toml" --target-dir "$RUNNER_TEMP/assay-target"
+          cp "$RUNNER_TEMP/assay-target/release/assay" "$bin/assay"
+        fi
+        echo "$bin" >> "$GITHUB_PATH"
     - id: check
       shell: bash
       env:
@@ -36,26 +59,12 @@ runs:
         ASSAY_OUT: ${{ inputs.out }}
         ASSAY_JOBS: ${{ inputs.jobs }}
         ASSAY_FAIL_ON: ${{ inputs.fail-on }}
-        ASSAY_PYTHON: ${{ inputs.python }}
-        PYTHONPATH: ${{ github.action_path }}
       run: |
-        set -euo pipefail
-        "$ASSAY_PYTHON" -m assay check "$ASSAY_CONFIG" --out "$ASSAY_OUT" --jobs "$ASSAY_JOBS" > "$RUNNER_TEMP/assay.json"
-        cat "$ASSAY_OUT/checkup.md" >> "$GITHUB_STEP_SUMMARY"
-        "$ASSAY_PYTHON" - "$RUNNER_TEMP/assay.json" <<'PY'
-        import json, os, sys
-        s = json.load(open(sys.argv[1]))
-        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-            f.write(f"summary={json.dumps(s)}\nvacuous={len(s['vacuous'])}\n")
-        mode = os.environ["ASSAY_FAIL_ON"]
-        problems = []
-        if mode in ("vacuous", "suite") and s["vacuous"]:
-            problems.append(f"{len(s['vacuous'])} tests pass with every stand-in: {', '.join(s['vacuous'])}")
-        if mode == "suite" and s["standins_the_suite_accepts"]:
-            problems.append("the whole suite accepts: " + ", ".join(s["standins_the_suite_accepts"]))
-        if mode not in ("none", "vacuous", "suite"):
-            problems.append(f"unknown fail-on value {mode!r}")
-        for p in problems:
-            print(f"::error title=assay-judge::{p}")
-        sys.exit(1 if problems else 0)
-        PY
+        set -uo pipefail
+        assay check "$ASSAY_CONFIG" --out "$ASSAY_OUT" --jobs "$ASSAY_JOBS" --fail-on "$ASSAY_FAIL_ON" > "$RUNNER_TEMP/assay.json"
+        code=$?
+        if [ -s "$RUNNER_TEMP/assay.json" ]; then
+          cat "$ASSAY_OUT/checkup.md" >> "$GITHUB_STEP_SUMMARY"
+          { echo "summary=$(cat "$RUNNER_TEMP/assay.json")"; echo "vacuous=$(jq '.vacuous | length' "$RUNNER_TEMP/assay.json")"; } >> "$GITHUB_OUTPUT"
+        fi
+        exit $code

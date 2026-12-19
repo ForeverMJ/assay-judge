@@ -16,19 +16,21 @@ From the report of `assay check examples/quickstart/checkup.toml --out /tmp/qs`:
 
 On the published acceptance tests of [C2SaferRust](findings/c2saferrust.md), a checkup found that the uniq tests cannot tell uniq from `cat`. Three tests across the seven tools pass whatever program they run, and eight change verdict when the same code is built with a newer compiler.
 
-Status: early (0.1). Linux only. Python 3.11 or later, no dependencies.
+Status: early (0.2). One static binary for Linux or macOS; nothing else is needed where the tests run.
+
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ForeverMJ/assay-judge/main/install.sh | sh
+```
+
+The script downloads the binary for your platform from the [latest release](https://github.com/ForeverMJ/assay-judge/releases), checks its SHA-256 and puts it in `~/.local/bin`. With a Rust toolchain you can instead run `cargo install --git https://github.com/ForeverMJ/assay-judge`.
 
 ## Try it
 
 ```sh
 git clone https://github.com/ForeverMJ/assay-judge && cd assay-judge
-python3 -m assay check examples/quickstart/checkup.toml --out /tmp/qs
-```
-
-Or without cloning, with [uv](https://docs.astral.sh/uv/):
-
-```sh
-uvx --from git+https://github.com/ForeverMJ/assay-judge assay check checkup.toml --out checkup
+assay check examples/quickstart/checkup.toml --out /tmp/qs
 ```
 
 The example takes under a second. It is a six-test suite for a small uniq, and each test's comment says what is wrong with it. The report is in `/tmp/qs/checkup.md`.
@@ -60,10 +62,12 @@ Your tests must find the program through `{bin}`, for example by putting it firs
 Each test that passes twice on the accepted program is run again:
 
 - **with stand-ins** in place of the program: one that exits 0, one that exits 1, one that crashes, and one that copies stdin to stdout. If a test passes with every stand-in, it cannot reject anything. If the whole suite passes with one of them, the suite cannot tell your program from that stand-in.
-- **with probes**: the real program behind a wrapper that changes one observable thing. The wrapper can drop stdout, drop stderr, flip the exit status, change the failure code, turn a failure into a crash, or corrupt the files the program wrote. A test that still passes never looked at that thing.
+- **with probes**: the real program behind a wrapper that changes one observable thing. The wrapper can drop stdout, drop stderr, flip the exit status, change the failure code, turn a failure into a crash, or corrupt the files the program wrote. A test that still passes never looked at that thing. The wrapper adds about 1 ms per call.
 - **with the other builds** you name, such as another compiler, a release profile or the original program. A test whose verdict changes depends on more than the program's source.
 
-The command prints a JSON summary, and writes `checkup.md` and the raw runs (`check.json`) to the output folder. The stand-ins and probes need `/usr/bin/python3` wherever the tests run (set `python` in the config to change it). If the tests run in a sandbox, mount `{bin}` there writable.
+The command prints a JSON summary, and writes `checkup.md` and the raw runs (`check.json`) to the output folder. `--fail-on vacuous` (or `suite`) makes it exit 1 when it finds vacuous tests (or stand-ins the whole suite accepts), for any CI system.
+
+The stand-ins and probes are the assay binary itself, linked into `{bin}` under the program's name, so the tests' environment needs no interpreter: a static Linux build runs in any container. If the tests run in a sandbox, mount `{bin}` there writable.
 
 ## Use it in Claude Code
 
@@ -84,7 +88,7 @@ Then ask, for example, "check whether my tests would catch a broken build of thi
     fail-on: vacuous               # none (default), vacuous, or suite
 ```
 
-The report goes to the job summary. The step's outputs are `summary` (the JSON) and `vacuous` (a count). The runner needs Python 3.11 or later, and `ubuntu-latest` has it.
+The report goes to the job summary. The step's outputs are `summary` (the JSON) and `vacuous` (a count). The action downloads the release binary it is pinned to (`@v0.2.0`), or the latest one for `@main`.
 
 ## Measure a judge with mutants
 
@@ -106,11 +110,12 @@ assay audit judge.toml --out audit --jobs 4 --limit 600
 ```
 
 - `{source}` is the changed file and `{output}` the binary built from it. Several judges run in order, and a mutant stops at the first rejection.
-- Supported sources: Rust and C, plus Python parsed with the standard library; for Python, use `python3 -m assay.python {source} {output}` as the build step.
+- Supported sources: Rust and C. Python sources are parsed by `python3` itself (set `ASSAY_PYTHON` to choose another); use `assay normalize-python {source} {output}` as their build step.
+- `--limit N --seed S` tests a random sample; the same seed picks the same mutants as earlier releases, including the Python ones.
 - Before reporting a survivor, Assay builds it a second time. If that build matches the original binary, it is counted as unchanged; if it differs from the first build, the survivor is excluded as unstable.
 - The audit aborts if a judge rejects the unmodified code or if the build is not reproducible.
 - `--survivors-of DIR` asks a new judge only about what the old ones accepted.
-- The whole run is held under `--memory` (default 8G, via `systemd-run`), and each command under 4 GiB of address space (`command_memory_gib`).
+- On Linux the whole run is held under `--memory` (default 8G, via `systemd-run`; `--memory none` elsewhere), and each command under 4 GiB of address space (`command_memory_gib`).
 
 Reading the result:
 
@@ -128,14 +133,16 @@ The configurations behind these are in [`subjects/`](subjects/README.md).
 
 ## Limits
 
-- **Platform and inputs:** Linux only, and command-line programs only. Library migrations need an API-level harness.
-- **What the probes see:** files are watched under the test's working directory (three levels deep) and on the command line. Dropping stdout or stderr buffers both outputs, so tests that depend on timing show n/a in those two columns.
+- **Platform and inputs:** Linux and macOS (Linux is what the findings were made on), and command-line programs only. Library migrations need an API-level harness.
+- **What the probes see:** files are watched under the test's working directory (three levels deep) and on the command line. Dropping stdout or stderr holds that output until the program exits, so tests that depend on timing show n/a in those two columns.
 - **Granularity:** every finding is about one test. A suite can still catch a change that one of its tests ignores.
 
 ## Development
 
 ```sh
-python3 -m unittest
+cargo test
 ```
+
+Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed. Version 0.1 was written in Python; it is tagged `v0.1.0-python`.
 
 MIT license.
