@@ -65,9 +65,26 @@ Each test that passes twice on the accepted program is run again:
 
 The command prints a JSON summary, and writes `checkup.md` and the raw runs (`check.json`) to the output folder. The stand-ins and probes need `/usr/bin/python3` wherever the tests run (set `python` in the config to change it). If the tests run in a sandbox, mount `{bin}` there writable.
 
-## Use it from an agent
+## Use it in Claude Code
 
-The command line is the interface. An agent that can run shell commands can write a `checkup.toml`, run `assay check`, and read the JSON it prints. That JSON lists vacuous tests, the stand-ins the suite accepts, the probes each test ignored, and the tests whose verdict changes. Nothing needs to be installed beyond the `uvx` line above. [`docs/agents.md`](docs/agents.md) is a page to give the agent.
+```text
+/plugin install assay-judge --marketplace ForeverMJ/assay-judge
+```
+
+On Claude Code older than 2.1.275, run `/plugin marketplace add ForeverMJ/assay-judge`, then `/plugin install assay-judge@assay-judge`.
+
+Then ask, for example, "check whether my tests would catch a broken build of this tool". The skill finds the program and the tests, writes `checkup.toml`, runs the checkup and explains the results. Other agents can do the same from [`docs/agents.md`](docs/agents.md), since the command line and its JSON output are the whole interface.
+
+## Use it in GitHub Actions
+
+```yaml
+- uses: ForeverMJ/assay-judge@main
+  with:
+    config: tests/checkup.toml     # build the program in an earlier step
+    fail-on: vacuous               # none (default), vacuous, or suite
+```
+
+The report goes to the job summary. The step's outputs are `summary` (the JSON) and `vacuous` (a count). The runner needs Python 3.11 or later, and `ubuntu-latest` has it.
 
 ## Measure a judge with mutants
 

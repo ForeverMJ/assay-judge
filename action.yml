@@ -1,0 +1,61 @@
+name: assay-judge checkup
+description: Find the tests that would also accept a broken program, and show them in the job summary.
+branding:
+  icon: check-square
+  color: orange
+inputs:
+  config:
+    description: Path to checkup.toml (paths in it are relative to that file).
+    required: true
+  out:
+    description: Folder for checkup.md and check.json.
+    default: assay-checkup
+  jobs:
+    description: Test runs in parallel.
+    default: "4"
+  fail-on:
+    description: "Fail the step when the checkup finds: none, vacuous (tests that pass with every stand-in), or suite (also stand-ins the whole suite accepts)."
+    default: none
+  python:
+    description: Python 3.11 or later used to run Assay.
+    default: python3
+outputs:
+  summary:
+    description: The JSON summary printed by assay check.
+    value: ${{ steps.check.outputs.summary }}
+  vacuous:
+    description: Number of tests that pass with every stand-in.
+    value: ${{ steps.check.outputs.vacuous }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        ASSAY_CONFIG: ${{ inputs.config }}
+        ASSAY_OUT: ${{ inputs.out }}
+        ASSAY_JOBS: ${{ inputs.jobs }}
+        ASSAY_FAIL_ON: ${{ inputs.fail-on }}
+        ASSAY_PYTHON: ${{ inputs.python }}
+        PYTHONPATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        "$ASSAY_PYTHON" -m assay check "$ASSAY_CONFIG" --out "$ASSAY_OUT" --jobs "$ASSAY_JOBS" > "$RUNNER_TEMP/assay.json"
+        cat "$ASSAY_OUT/checkup.md" >> "$GITHUB_STEP_SUMMARY"
+        "$ASSAY_PYTHON" - "$RUNNER_TEMP/assay.json" <<'PY'
+        import json, os, sys
+        s = json.load(open(sys.argv[1]))
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            f.write(f"summary={json.dumps(s)}\nvacuous={len(s['vacuous'])}\n")
+        mode = os.environ["ASSAY_FAIL_ON"]
+        problems = []
+        if mode in ("vacuous", "suite") and s["vacuous"]:
+            problems.append(f"{len(s['vacuous'])} tests pass with every stand-in: {', '.join(s['vacuous'])}")
+        if mode == "suite" and s["standins_the_suite_accepts"]:
+            problems.append("the whole suite accepts: " + ", ".join(s["standins_the_suite_accepts"]))
+        if mode not in ("none", "vacuous", "suite"):
+            problems.append(f"unknown fail-on value {mode!r}")
+        for p in problems:
+            print(f"::error title=assay-judge::{p}")
+        sys.exit(1 if problems else 0)
+        PY

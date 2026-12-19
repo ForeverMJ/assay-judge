@@ -14,3 +14,21 @@ jobs:
       - run: python -m unittest -v
       - run: python -m assay check examples/quickstart/checkup.toml --out /tmp/qs
       - run: pip install . && assay --version
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: assay
+        uses: ./
+        with:
+          config: examples/quickstart/checkup.toml
+      - run: test "${{ steps.assay.outputs.vacuous }}" = 1
+      - id: strict
+        uses: ./
+        continue-on-error: true
+        with:
+          config: examples/quickstart/checkup.toml
+          out: strict
+          fail-on: vacuous
+      - run: test "${{ steps.strict.outcome }}" = failure

@@ -1,0 +1,14 @@
+{
+  "name": "assay-judge",
+  "description": "assay-judge: check what a test suite would also accept.",
+  "owner": {
+    "name": "ForeverMJ"
+  },
+  "plugins": [
+    {
+      "name": "assay-judge",
+      "source": "./",
+      "description": "Check whether a test suite would also accept a broken program."
+    }
+  ]
+}
