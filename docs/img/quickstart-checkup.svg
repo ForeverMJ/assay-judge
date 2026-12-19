@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="500" viewBox="0 0 960 500" role="img" aria-labelledby="t d">
+<title id="t">assay check on the quickstart test suite</title>
+<desc id="d">Six tests all pass on the accepted program. The test large-input also passes with every broken stand-in; counts-lines passes with a program that echoes its input; missing-file passes with programs that exit 1 or crash and ignores lost error messages, a changed exit code and a crash; writes-output-file ignores a corrupted file; three tests ignore an inverted exit status.</desc>
+<rect width="960" height="500" rx="12" fill="#0d1117"/>
+<text x="32" y="44" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15" fill="#8b949e">$ <tspan fill="#e6edf3">assay check examples/quickstart/checkup.toml</tspan></text>
+<text x="32" y="76" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="17" fill="#e6edf3" font-weight="600">All 6 tests pass. Then assay runs them against programs that are wrong on purpose.</text>
+<text x="346.0" y="118" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#8b949e">Stand-ins: wrong programs</text>
+<line x1="210.0" y1="126" x2="482.0" y2="126" stroke="#30363d" stroke-width="1"/>
+<text x="714.0" y="118" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#8b949e">Probes: the real program, one thing broken</text>
+<line x1="508.0" y1="126" x2="920.0" y2="126" stroke="#30363d" stroke-width="1"/>
+<text x="32" y="146" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#8b949e">test</text>
+<text x="241.0" y="146" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#8b949e">exit 0</text>
+<text x="311.0" y="146" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#8b949e">exit 1</text>
+<text x="381.0" y="146" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#8b949e">crash</text>
+<text x="451.0" y="146" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#8b949e">echo</text>
+<text x="539.0" y="146" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#8b949e">stdout</text>
+<text x="609.0" y="146" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#8b949e">stderr</text>
+<text x="679.0" y="146" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#8b949e">status</text>
+<text x="749.0" y="146" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#8b949e">exit code</text>
+<text x="819.0" y="146" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#8b949e">crash</text>
+<text x="889.0" y="146" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#8b949e">files</text>
+<line x1="32" y1="164" x2="928" y2="164" stroke="#30363d" stroke-width="1"/>
+<text x="32" y="189.0" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14" fill="#e6edf3">counts-lines</text>
+<text x="241.0" y="189.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="311.0" y="189.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="381.0" y="189.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<rect x="426.0" y="173.0" width="50" height="22" rx="11" fill="#f85149" fill-opacity="0.18" stroke="#f85149" stroke-width="1"/>
+<text x="451.0" y="188.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#f85149">pass</text>
+<text x="539.0" y="189.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="609.0" y="188.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<rect x="649.0" y="173.0" width="60" height="22" rx="11" fill="#d29922" fill-opacity="0.18" stroke="#d29922" stroke-width="1"/>
+<text x="679.0" y="188.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#d29922">ignored</text>
+<text x="749.0" y="188.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="819.0" y="188.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="889.0" y="188.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<line x1="32" y1="204" x2="928" y2="204" stroke="#30363d" stroke-width="1"/>
+<text x="32" y="229.0" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14" fill="#e6edf3">removes-duplicates</text>
+<text x="241.0" y="229.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="311.0" y="229.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="381.0" y="229.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="451.0" y="229.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="539.0" y="229.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="609.0" y="228.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<rect x="649.0" y="213.0" width="60" height="22" rx="11" fill="#d29922" fill-opacity="0.18" stroke="#d29922" stroke-width="1"/>
+<text x="679.0" y="228.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#d29922">ignored</text>
+<text x="749.0" y="228.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="819.0" y="228.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="889.0" y="228.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<line x1="32" y1="244" x2="928" y2="244" stroke="#30363d" stroke-width="1"/>
+<text x="32" y="269.0" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14" fill="#e6edf3">counts-repeats</text>
+<text x="241.0" y="269.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="311.0" y="269.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="381.0" y="269.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="451.0" y="269.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="539.0" y="269.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="609.0" y="268.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<rect x="649.0" y="253.0" width="60" height="22" rx="11" fill="#d29922" fill-opacity="0.18" stroke="#d29922" stroke-width="1"/>
+<text x="679.0" y="268.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#d29922">ignored</text>
+<text x="749.0" y="268.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="819.0" y="268.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="889.0" y="268.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<line x1="32" y1="284" x2="928" y2="284" stroke="#30363d" stroke-width="1"/>
+<text x="32" y="309.0" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14" fill="#e6edf3">missing-file</text>
+<text x="241.0" y="309.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<rect x="286.0" y="293.0" width="50" height="22" rx="11" fill="#f85149" fill-opacity="0.18" stroke="#f85149" stroke-width="1"/>
+<text x="311.0" y="308.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#f85149">pass</text>
+<rect x="356.0" y="293.0" width="50" height="22" rx="11" fill="#f85149" fill-opacity="0.18" stroke="#f85149" stroke-width="1"/>
+<text x="381.0" y="308.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#f85149">pass</text>
+<text x="451.0" y="309.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="539.0" y="308.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<rect x="579.0" y="293.0" width="60" height="22" rx="11" fill="#d29922" fill-opacity="0.18" stroke="#d29922" stroke-width="1"/>
+<text x="609.0" y="308.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#d29922">ignored</text>
+<text x="679.0" y="309.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<rect x="719.0" y="293.0" width="60" height="22" rx="11" fill="#d29922" fill-opacity="0.18" stroke="#d29922" stroke-width="1"/>
+<text x="749.0" y="308.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#d29922">ignored</text>
+<rect x="789.0" y="293.0" width="60" height="22" rx="11" fill="#d29922" fill-opacity="0.18" stroke="#d29922" stroke-width="1"/>
+<text x="819.0" y="308.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#d29922">ignored</text>
+<text x="889.0" y="308.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<line x1="32" y1="324" x2="928" y2="324" stroke="#30363d" stroke-width="1"/>
+<text x="32" y="349.0" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14" fill="#e6edf3">writes-output-file</text>
+<text x="241.0" y="349.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="311.0" y="349.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="381.0" y="349.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="451.0" y="349.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="539.0" y="348.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="609.0" y="348.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="679.0" y="349.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#3fb950">✓</text>
+<text x="749.0" y="348.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="819.0" y="348.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<rect x="859.0" y="333.0" width="60" height="22" rx="11" fill="#d29922" fill-opacity="0.18" stroke="#d29922" stroke-width="1"/>
+<text x="889.0" y="348.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#d29922">ignored</text>
+<line x1="32" y1="364" x2="928" y2="364" stroke="#30363d" stroke-width="1"/>
+<text x="32" y="389.0" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14" fill="#e6edf3">large-input</text>
+<rect x="216.0" y="373.0" width="50" height="22" rx="11" fill="#f85149" fill-opacity="0.18" stroke="#f85149" stroke-width="1"/>
+<text x="241.0" y="388.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#f85149">pass</text>
+<rect x="286.0" y="373.0" width="50" height="22" rx="11" fill="#f85149" fill-opacity="0.18" stroke="#f85149" stroke-width="1"/>
+<text x="311.0" y="388.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#f85149">pass</text>
+<rect x="356.0" y="373.0" width="50" height="22" rx="11" fill="#f85149" fill-opacity="0.18" stroke="#f85149" stroke-width="1"/>
+<text x="381.0" y="388.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#f85149">pass</text>
+<rect x="426.0" y="373.0" width="50" height="22" rx="11" fill="#f85149" fill-opacity="0.18" stroke="#f85149" stroke-width="1"/>
+<text x="451.0" y="388.5" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#f85149">pass</text>
+<text x="539.0" y="388.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="609.0" y="388.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="679.0" y="388.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="749.0" y="388.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="819.0" y="388.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<text x="889.0" y="388.0" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" fill="#8b949e" fill-opacity="0.6">·</text>
+<line x1="32" y1="404" x2="928" y2="404" stroke="#30363d" stroke-width="1"/>
+<text x="32" y="440" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13.5" fill="#8b949e"><tspan fill="#f85149" font-weight="600">pass</tspan> the test accepted a wrong program<tspan dx="22" fill="#d29922" font-weight="600">ignored</tspan> the test missed the change<tspan dx="22" fill="#3fb950">✓</tspan> caught<tspan dx="22">·</tspan> nothing to change</text>
+<text x="32" y="474" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#e6edf3"><tspan font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace">large-input</tspan> passes whatever program runs it, so it cannot reject anything.</text>
+</svg>

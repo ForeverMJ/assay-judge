@@ -4,6 +4,8 @@ Your migration passed its tests. Would those tests also have passed a broken pro
 
 Assay checks the judge, not the code. A judge is whatever accepted the work: a test suite, a CI script, the acceptance check of a C-to-Rust translation. Assay runs it against programs that are wrong on purpose and lists every test that did not notice.
 
+![assay check on the six-test quickstart suite: all six tests pass on the accepted program, yet large-input also passes with every wrong program, missing-file passes when the program exits 1 or crashes, and several tests ignore a lost error message, an inverted exit status or a corrupted file](docs/img/quickstart-checkup.svg)
+
 From the report of `assay check examples/quickstart/checkup.toml --out /tmp/qs`:
 
 ```text
