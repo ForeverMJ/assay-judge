@@ -233,6 +233,7 @@ pub fn audit(config: &Value, out: &Path, o: &Options) -> Result<Value, String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 mod tests {
     use super::*;
     use crate::report::{markdown, summarize};
@@ -268,6 +269,7 @@ int main(void) { printf("%d %d\n", clamp(3), clamp(99)); return unseen(0) == 123
     }
 
     #[test]
+    #[cfg(target_os = "linux")] // macOS links differently each time and ignores RLIMIT_AS
     fn finds_the_function_the_judge_never_looks_at() {
         if !gcc() {
             return;
@@ -282,6 +284,7 @@ int main(void) { printf("%d %d\n", clamp(3), clamp(99)); return unseen(0) == 123
     }
 
     #[test]
+    #[cfg(target_os = "linux")] // macOS links differently each time and ignores RLIMIT_AS
     fn retests_only_survivors() {
         if !gcc() {
             return;
@@ -302,6 +305,7 @@ int main(void) { printf("%d %d\n", clamp(3), clamp(99)); return unseen(0) == 123
     }
 
     #[test]
+    #[cfg(target_os = "linux")] // macOS links differently each time and ignores RLIMIT_AS
     fn survivor_that_does_not_rebuild_the_same_is_not_reported() {
         if !gcc() {
             return;
@@ -332,6 +336,7 @@ int main(void) { printf("%d %d\n", clamp(3), clamp(99)); return unseen(0) == 123
     }
 
     #[test]
+    #[cfg(target_os = "linux")] // macOS links differently each time and ignores RLIMIT_AS
     fn runaway_memory_fails_only_its_own_command() {
         let r = execute("python3 -c \"x = bytearray(6 << 30)\"", 30.0, None, &[]);
         assert_eq!(r.code, Some(1));
@@ -339,6 +344,7 @@ int main(void) { printf("%d %d\n", clamp(3), clamp(99)); return unseen(0) == 123
     }
 
     #[test]
+    #[cfg(target_os = "linux")] // macOS links differently each time and ignores RLIMIT_AS
     fn aborts_when_the_judge_rejects_the_original() {
         if !gcc() {
             return;

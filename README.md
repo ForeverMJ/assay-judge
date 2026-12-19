@@ -115,7 +115,7 @@ assay audit judge.toml --out audit --jobs 4 --limit 600
 - Before reporting a survivor, Assay builds it a second time. If that build matches the original binary, it is counted as unchanged; if it differs from the first build, the survivor is excluded as unstable.
 - The audit aborts if a judge rejects the unmodified code or if the build is not reproducible.
 - `--survivors-of DIR` asks a new judge only about what the old ones accepted.
-- On Linux the whole run is held under `--memory` (default 8G, via `systemd-run`; `--memory none` elsewhere), and each command under 4 GiB of address space (`command_memory_gib`).
+- On Linux the whole run is held under `--memory` (default 8G, via `systemd-run`), and each command under 4 GiB of address space (`command_memory_gib`). macOS has neither, so pass `--memory none` there; its linker also tends to give a different binary on every build, which the audit detects and refuses.
 
 Reading the result:
 
