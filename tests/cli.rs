@@ -27,7 +27,7 @@ fn relative_out_and_fail_on() {
 fn options_without_a_config() {
     let d = assay_judge::TempDir::new("assay-cli-").unwrap();
     let out = assay()
-        .args(["check", "--program", "/bin/true", "--run", "sh -c '{bin}/true'", "--test", "t", "--repeat", "1", "--out"])
+        .args(["check", "--program", "/usr/bin/true", "--run", "sh -c '{bin}/true'", "--test", "t", "--repeat", "1", "--out"])
         .arg(d.path().join("o"))
         .output()
         .unwrap();
