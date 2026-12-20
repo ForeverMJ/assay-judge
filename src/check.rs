@@ -9,7 +9,7 @@
 //!   verdict changes depends on more than the program's source.
 use crate::exec::{capture, execute, round2, tail};
 use crate::pool::map_ordered;
-use crate::probe::{MARK, MODES, STANDINS};
+use crate::probe::{MARK, MAX_FILES, MODES, STANDINS};
 use crate::sha256_hex;
 use serde_json::{json, Map, Value};
 use std::fs;
@@ -65,6 +65,18 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
         let path = v.as_str().ok_or(format!("variant {k} needs a path"))?;
         variants.push((k.clone(), resolve(path)?));
     }
+    crate::exec::set_command_memory(&config["command_memory_gib"])?;
+    let probes: Vec<&'static str> = match config["probes"].as_array() {
+        None => MODES.to_vec(),
+        Some(list) => {
+            let mut chosen = Vec::new();
+            for p in list {
+                let m = MODES.iter().copied().find(|m| p == *m).ok_or(format!("unknown probe {p}; the probes are {}", MODES.join(", ")))?;
+                chosen.push(m);
+            }
+            MODES.iter().copied().filter(|m| chosen.contains(m)).collect()
+        }
+    };
     let tests = tests_of(config, &base, timeout)?;
     let work = out.join("work");
     let _ = fs::remove_dir_all(&work);
@@ -106,6 +118,8 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
             Ok(()) => execute(&run_command, timeout, Some(&base), &[("bin", &b), ("test", &t)]),
             Err(e) => crate::exec::Outcome { code: Some(127), log: format!("cannot prepare {}: {e}", bindir.display()), seconds: 0.0 },
         };
+        // the stand-ins and probes note every start; the accepted program and the variants are not wrapped
+        let ran = (job.kind != "real").then(|| hidden.join("calls").exists());
         let mut applied: Vec<String> = if job.kind == "probe" {
             fs::read_to_string(hidden.join("log")).unwrap_or_default().split_whitespace().map(str::to_string).collect()
         } else {
@@ -116,7 +130,7 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
         let _ = fs::remove_dir_all(&folder);
         json!({
             "test": job.test, "kind": job.kind, "what": job.what, "exit": r.code,
-            "seconds": round2(r.seconds), "applied": applied,
+            "seconds": round2(r.seconds), "applied": applied, "ran": ran,
             "log": if r.code != Some(0) { tail(&r.log, 400) } else { String::new() },
         })
     };
@@ -148,8 +162,17 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
     for t in &passing {
         second.extend(STANDINS.iter().map(|s| job(t, "standin", s)));
     }
+    // each probe is compared with a control that wraps the program without changing it
+    let mut modes: Vec<&str> = Vec::new();
+    if probes.iter().any(|m| matches!(*m, "stdout" | "stderr")) {
+        modes.push("buffered");
+    }
+    if probes.iter().any(|m| !matches!(*m, "stdout" | "stderr")) {
+        modes.push("through");
+    }
+    modes.extend(&probes);
     for t in &passing {
-        second.extend(["through", "buffered"].iter().chain(MODES.iter()).map(|m| job(t, "probe", m)));
+        second.extend(modes.iter().map(|m| job(t, "probe", m)));
     }
     records.extend(map_ordered(&second, jobs, run, |_, _| {}));
     let _ = fs::remove_dir_all(&work);
@@ -161,7 +184,7 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
     let digest = sha256_hex(&fs::read(&program).map_err(|e| e.to_string())?);
     let result = json!({
         "name": config["name"].as_str().unwrap_or(&name), "program": program.display().to_string(),
-        "programSha256": digest, "variants": vmap, "run": run_command, "repeat": repeat,
+        "programSha256": digest, "variants": vmap, "run": run_command, "repeat": repeat, "probes": probes,
         "tests": tests, "records": records,
     });
     fs::write(out.join("check.json"), serde_json::to_string_pretty(&result).unwrap()).map_err(|e| e.to_string())?;
@@ -171,6 +194,8 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
 pub struct Row {
     pub test: String,
     pub baseline: &'static str,
+    /// No stand-in was ever started: the test skipped itself or ran something else.
+    pub never_ran: bool,
     pub standins: Vec<(String, bool)>,
     pub probes: Vec<(String, &'static str)>,
     pub variants: Vec<(String, bool)>,
@@ -203,7 +228,9 @@ pub fn classify(result: &Value) -> Vec<Row> {
         } else {
             "flaky"
         };
-        let mut row = Row { test: s(t), baseline, standins: vec![], probes: vec![], variants: vec![] };
+        let standin_runs: Vec<&&Value> = rs.iter().filter(|r| r["kind"] == "standin").collect();
+        let never_ran = !standin_runs.is_empty() && standin_runs.iter().all(|r| r["ran"] == false);
+        let mut row = Row { test: s(t), baseline, never_ran, standins: vec![], probes: vec![], variants: vec![] };
         for r in &rs {
             if r["kind"] == "real" && r["what"] != "accepted" {
                 row.variants.push((s(&r["what"]), r["exit"] == 0));
@@ -212,15 +239,18 @@ pub fn classify(result: &Value) -> Vec<Row> {
             }
         }
         let probe = |m: &str| rs.iter().find(|r| r["kind"] == "probe" && r["what"] == m);
-        if probe("through").is_some() {
+        {
             for m in MODES {
                 let (Some(r), Some(control)) = (probe(m), probe(if matches!(m, "stdout" | "stderr") { "buffered" } else { "through" }))
                 else {
                     continue;
                 };
-                let applied = r["applied"].as_array().is_some_and(|a| a.iter().any(|x| x == m));
+                let has = |x: &str| r["applied"].as_array().is_some_and(|a| a.iter().any(|y| y == x));
+                let applied = has(m);
                 let verdict = if control["exit"] != 0 {
                     "n/a"
+                } else if !applied && has("files-too-many") {
+                    "too many files"
                 } else if !applied {
                     "not exercised"
                 } else if r["exit"] == 0 {
@@ -268,14 +298,32 @@ pub fn summary(result: &Value) -> Value {
             changes.insert(r.test.clone(), json!(flips));
         }
     }
+    let never_ran: Vec<&Row> = passing.iter().copied().filter(|r| r.never_ran).collect();
+    let mut standins_passed = Map::new();
+    for r in &passing {
+        let passed: Vec<&String> = r.standins.iter().filter(|s| s.1).map(|s| &s.0).collect();
+        if !passed.is_empty() {
+            standins_passed.insert(r.test.clone(), json!(passed));
+        }
+    }
+    let unwatched: Vec<&Row> = passing.iter().copied().filter(|r| r.probe("files") == Some("too many files")).collect();
     json!({
         "tests": rows.len(), "passing": passing.len(),
         "failing": names(rows.iter().filter(|r| r.baseline == "fail").collect()),
         "flaky": names(rows.iter().filter(|r| r.baseline == "flaky").collect()),
-        "vacuous": vacuous_names, "matched_by_a_standin": names(trivial),
+        "vacuous": vacuous_names, "never_ran_the_program": names(never_ran),
+        "matched_by_a_standin": names(trivial), "standins_passed": standins_passed,
         "standins_the_suite_accepts": accepted, "ignored": ignored, "exercised": exercised,
-        "verdict_changes": changes,
+        "verdict_changes": changes, "probes": probes_of(result), "files_not_watched": names(unwatched),
     })
+}
+
+/// The probes a checkup ran; all of them in a checkup from before they could be chosen.
+fn probes_of(result: &Value) -> Vec<String> {
+    match result["probes"].as_array() {
+        Some(list) => list.iter().filter_map(|p| p.as_str().map(str::to_string)).collect(),
+        None => MODES.iter().map(|m| m.to_string()).collect(),
+    }
 }
 
 fn plural(k: usize, one: &str, many: &str) -> String {
@@ -288,6 +336,8 @@ pub fn markdown(result: &Value) -> String {
     let list = |v: &Value| v.as_array().map(|a| a.len()).unwrap_or(0);
     let passing = rows.iter().filter(|r| r.baseline == "pass").count();
     let (vacuous, trivial) = (list(&s["vacuous"]), list(&s["matched_by_a_standin"]));
+    let never_ran = list(&s["never_ran_the_program"]);
+    let probes = probes_of(result);
     let accepted: Vec<&str> = s["standins_the_suite_accepts"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
     let has_variants = result["variants"].as_object().is_some_and(|v| !v.is_empty());
     let mut l = vec![
@@ -304,11 +354,23 @@ pub fn markdown(result: &Value) -> String {
             plural(rows.len(), "test", "tests"),
             result["repeat"]
         ),
-        format!(
-            "- **{} with every stand-in**, so {} reject any program (often a test that skips itself in this environment).",
-            plural(vacuous, "test passes", "tests pass"),
-            if vacuous == 1 { "it cannot" } else { "they cannot" }
-        ),
+        if vacuous == 0 {
+            "- No test passes with every stand-in.".into()
+        } else {
+            let why = match (never_ran, vacuous - never_ran) {
+                (0, _) => "it runs the program but checks nothing a stand-in gets wrong".to_string(),
+                (_, 0) => "the program was never started (the test skips itself or runs something else)".to_string(),
+                (n, m) => format!(
+                    "{n} never started the program (skipped, or ran something else), {m} ran it but checked nothing \
+                     a stand-in gets wrong"
+                ),
+            };
+            format!(
+                "- **{} with every stand-in**, so {} reject any program: {why}.",
+                plural(vacuous, "test passes", "tests pass"),
+                if vacuous == 1 { "it cannot" } else { "they cannot" }
+            )
+        },
         format!(
             "- {} with at least one stand-in: on their inputs the right answer is also what a trivial program does, \
              so on their own they cannot tell the program from it.",
@@ -333,12 +395,23 @@ pub fn markdown(result: &Value) -> String {
         ("crash", "crash instead of failing cleanly"),
         ("files", "write a corrupted file"),
     ];
-    for (m, label) in labels {
+    for (m, label) in labels.into_iter().filter(|(m, _)| probes.iter().any(|p| p == m)) {
         l.push(format!(
             "  - **{} of {}** that made the program {label} did not notice.",
             list(&s["ignored"][m]),
             s["exercised"][m]
         ));
+    }
+    let unwatched = list(&s["files_not_watched"]);
+    if unwatched > 0 {
+        l.push(format!(
+            "  - Files were not watched in {}: more than {MAX_FILES} files under the working directory.",
+            plural(unwatched, "test", "tests")
+        ));
+    }
+    if probes.len() < MODES.len() {
+        let skipped: Vec<&str> = MODES.iter().copied().filter(|m| !probes.iter().any(|p| p == m)).collect();
+        l.push(format!("  - Not run in this checkup: {}.", skipped.join(", ")));
     }
     if has_variants {
         let n = s["verdict_changes"].as_object().map(Map::len).unwrap_or(0);
@@ -353,7 +426,7 @@ pub fn markdown(result: &Value) -> String {
         String::new(),
         "Stand-ins: ✗ the test rejected it, **pass** the test accepted it. Probes: ✓ noticed, **ignored** the change \
          was made and the test still passed, · nothing to change (e.g. the program wrote no stderr), n/a the wrapper \
-         alone broke the test."
+         alone broke the test, too many files: too many to watch. *never ran*: no stand-in was started."
             .into(),
         String::new(),
         format!("| Test | Baseline | {} | {} |", STANDINS.join(" | "), MODES.join(" | ")),
@@ -378,7 +451,8 @@ pub fn markdown(result: &Value) -> String {
             }
             .to_string()
         }));
-        l.push(format!("| `{}` | {} | {} |", r.test, r.baseline, cells.join(" | ")));
+        let base = if r.never_ran && r.baseline == "pass" { "pass, *never ran*" } else { r.baseline };
+        l.push(format!("| `{}` | {} | {} |", r.test, base, cells.join(" | ")));
     }
     if has_variants {
         let names: Vec<&String> = result["variants"].as_object().unwrap().keys().collect();

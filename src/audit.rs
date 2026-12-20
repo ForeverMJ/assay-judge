@@ -1,5 +1,5 @@
 //! Build every mutant, drop the ones that change nothing, ask the judges about the rest.
-use crate::exec::{execute, round2, tail, COMMAND_MEMORY};
+use crate::exec::{execute, round2, tail};
 use crate::mutate::{self, Mutant};
 use crate::pool::map_ordered;
 use crate::report::{distinct, status};
@@ -8,7 +8,6 @@ use serde_json::{json, Map, Value};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 
 pub struct Options<'a> {
     pub jobs: usize,
@@ -32,9 +31,7 @@ struct Judge {
 }
 
 pub fn audit(config: &Value, out: &Path, o: &Options) -> Result<Value, String> {
-    if let Some(gib) = config["command_memory_gib"].as_f64() {
-        COMMAND_MEMORY.store((gib as u64) << 30, Ordering::Relaxed); // some suites allocate a lot on purpose
-    }
+    crate::exec::set_command_memory(&config["command_memory_gib"])?; // some suites allocate a lot on purpose
     let text = |key: &str| config[key].as_str().map(str::to_string).ok_or(format!("the config needs `{key}`"));
     let source_path = PathBuf::from(text("source")?);
     let build_command = text("build")?;

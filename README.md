@@ -10,7 +10,7 @@ From the report of `assay check examples/quickstart/checkup.toml --out /tmp/qs`:
 
 ```text
 - 6 of 6 tests pass on the accepted program (2 runs each; the others are not checked further).
-- 1 test passes with every stand-in, so it cannot reject any program (often a test that skips itself in this environment).
+- 1 test passes with every stand-in, so it cannot reject any program: the program was never started (the test skips itself or runs something else).
   - 1 of 1 that made the program crash instead of failing cleanly did not notice.
   - 1 of 1 that made the program write a corrupted file did not notice.
 - 2 tests change verdict when the program is replaced by another build.
@@ -47,6 +47,8 @@ program = "target/debug/mytool"
 tests = ["basic", "errors"]              # or: tests_command = "a command printing one test name per line"
 run = "sh tests/{test}.sh {bin}"         # exit 0 = pass; {bin} = a folder holding the program under its own name
 timeout = 60
+# probes = ["status", "exit-code", "crash", "files"]   # optional: only these probes (default: all six)
+# command_memory_gib = 8                 # optional: address-space ceiling per test command (default 4, or "none")
 
 [variants]                               # optional: other builds to compare
 "release" = "target/release/mytool"
@@ -59,12 +61,14 @@ assay check --program target/debug/mytool --run 'sh tests/{test}.sh {bin}' \
             --test basic --test errors --variant release=target/release/mytool --out checkup
 ```
 
+(`--probe NAME`, repeatable, and `--command-memory GIB|none` stand for the two optional keys.)
+
 Your tests must find the program through `{bin}`, for example by putting it first on `PATH` or by passing it as an argument.
 
 Each test that passes twice on the accepted program is run again:
 
-- **with stand-ins** in place of the program: one that exits 0, one that exits 1, one that crashes, and one that copies stdin to stdout. If a test passes with every stand-in, it cannot reject anything. If the whole suite passes with one of them, the suite cannot tell your program from that stand-in.
-- **with probes**: the real program behind a wrapper that changes one observable thing. The wrapper can drop stdout, drop stderr, flip the exit status, change the failure code, turn a failure into a crash, or corrupt the files the program wrote. A test that still passes never looked at that thing. The wrapper adds about 1 ms per call.
+- **with stand-ins** in place of the program: one that exits 0, one that exits 1, one that crashes, and one that copies stdin to stdout. If a test passes with every stand-in, it cannot reject anything; the report also says whether it started the program at all, which tells a test that skipped itself from one that ran the program and checked nothing. If the whole suite passes with one of them, the suite cannot tell your program from that stand-in.
+- **with probes**: the real program behind a wrapper that changes one observable thing. The wrapper can drop stdout, drop stderr, flip the exit status, change the failure code, turn a failure into a crash, or corrupt the files the program wrote. A test that still passes never looked at that thing. The wrapper starts the program as it was started itself: by the name it was called by (a link such as `zstdcat` works), with the same ignored signals and signal mask. It adds about 1 ms per call.
 - **with the other builds** you name, such as another compiler, a release profile or the original program. A test whose verdict changes depends on more than the program's source.
 
 The command prints a JSON summary, and writes `checkup.md` and the raw runs (`check.json`) to the output folder. `--fail-on vacuous` (or `suite`) makes it exit 1 when it finds vacuous tests (or stand-ins the whole suite accepts), for any CI system.
@@ -136,7 +140,8 @@ The configurations behind these are in [`subjects/`](subjects/README.md).
 ## Limits
 
 - **Platform and inputs:** Linux and macOS (Linux is what the findings were made on), and command-line programs only. Library migrations need an API-level harness.
-- **What the probes see:** files are watched under the test's working directory (three levels deep) and on the command line. Dropping stdout or stderr holds that output until the program exits, so tests that depend on timing show n/a in those two columns.
+- **What the probes see:** files are watched under the test's working directory (three levels deep, at most 2,000 files; the report says when there were more) and on the command line. Dropping stdout or stderr holds that output until the program exits, so tests that depend on timing show n/a in those two columns, and a program that talks to a peer over its stdout (an rsync server, for example) can hang: leave those probes out with `probes`.
+- **Memory:** each test command runs under 4 GiB of address space unless `command_memory_gib` says otherwise; a suite that allocates more on purpose fails on the accepted program until you raise it.
 - **Granularity:** every finding is about one test. A suite can still catch a change that one of its tests ignores.
 
 ## Development

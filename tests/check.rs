@@ -7,8 +7,10 @@ use std::path::Path;
 
 const PROGRAM: &str = "#!/bin/sh\n# greets; any option is an error\ncase \"$1\" in -*) echo \"greet: bad option $1\" >&2; exit 2;; esac\necho hello > \"${2:-/dev/null}\"\necho hello\n";
 
-const TESTS: [(&str, &str); 7] = [
+const TESTS: [(&str, &str); 9] = [
     ("vacuous", "greet x || true\nexit 0"),                     // never looks at the program's result
+    ("skips", "exit 0"),                                        // never runs the program
+    ("sigchld", "trap '' CHLD\nexec greet x >/dev/null"),         // the program starts with SIGCHLD ignored
     ("status", "greet x"),                                      // only checks that it succeeds
     ("stdout", "[ \"$(greet x)\" = hello ]"),                   // checks the output
     ("rejects", "greet -q 2>/dev/null && exit 1; exit 0"),      // a crash would do
@@ -52,6 +54,11 @@ fn classification() {
         let row = |t: &str| rows.iter().find(|r| r.test == t).unwrap();
         assert_eq!(row("broken").baseline, "fail");
         assert_eq!(row("vacuous").standin("exit 0"), Some(true));
+        assert!(!row("vacuous").never_ran);
+        assert!(row("skips").never_ran);
+        assert!(row("skips").standins.iter().all(|s| s.1));
+        // the probe can still wait for the program, which still starts with SIGCHLD ignored
+        assert_eq!(row("sigchld").probe("status"), Some("noticed"));
         assert_eq!(row("rejects").standin("exit 1"), Some(true));
         assert!(row("stdout").standins.iter().all(|s| !s.1));
         assert_eq!(row("status").probe("stdout"), Some("ignored"));
@@ -67,7 +74,11 @@ fn classification() {
         assert_eq!(row("stdout").variant("other"), Some(false));
         assert_eq!(row("status").variant("other"), Some(true));
         let report = markdown(&result);
-        assert!(report.contains("**1 test passes with every stand-in**"), "{report}");
+        assert!(report.contains("**2 tests pass with every stand-in**"), "{report}");
+        assert!(report.contains("1 never started the program"), "{report}");
+        let s = summary(&result);
+        assert_eq!(s["never_ran_the_program"], json!(["skips"]));
+        assert_eq!(s["standins_passed"]["rejects"], json!(["exit 1", "crash"]));
         assert!(report.contains("rejects every stand-in"));
     })
 }
@@ -87,6 +98,7 @@ fn quickstart_finds_what_its_comments_say() {
             x
         };
         assert_eq!(strings(&s["vacuous"]), ["large-input"]);
+        assert_eq!(strings(&s["never_ran_the_program"]), ["large-input"]);
         assert_eq!(strings(&s["matched_by_a_standin"]), ["counts-lines", "missing-file"]);
         assert_eq!(strings(&s["ignored"]["crash"]), ["missing-file"]);
         assert_eq!(strings(&s["ignored"]["files"]), ["writes-output-file"]);

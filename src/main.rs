@@ -50,6 +50,12 @@ struct CheckArgs {
     /// Runs on the accepted program per test (default 2)
     #[arg(long)]
     repeat: Option<u64>,
+    /// Run only this probe (stdout, stderr, status, exit-code, crash, files); repeatable
+    #[arg(long = "probe", value_name = "PROBE")]
+    probes: Vec<String>,
+    /// Address-space ceiling per test command in GiB, or 'none' (default 4)
+    #[arg(long, value_name = "GIB")]
+    command_memory: Option<String>,
     #[arg(long, default_value_t = 4)]
     jobs: usize,
     /// Exit 1 when there are vacuous tests (vacuous), or also stand-ins the whole suite accepts (suite)
@@ -130,6 +136,15 @@ fn run_check(a: CheckArgs) {
     }
     if let Some(r) = a.repeat {
         config["repeat"] = json!(r);
+    }
+    if !a.probes.is_empty() {
+        config["probes"] = json!(a.probes);
+    }
+    if let Some(m) = a.command_memory {
+        config["command_memory_gib"] = match m.parse::<f64>() {
+            Ok(gib) => json!(gib),
+            Err(_) => json!(m),
+        };
     }
     for v in &a.variants {
         let Some((name, path)) = v.split_once('=').filter(|(_, p)| !p.is_empty()) else {

@@ -12,6 +12,20 @@ use std::time::{Duration, Instant};
 pub static COMMAND_MEMORY: AtomicU64 = AtomicU64::new(4 << 30);
 static LOGS: AtomicU64 = AtomicU64::new(0);
 
+/// `command_memory_gib` from a config: a number of GiB, or `"none"` for no ceiling.
+pub fn set_command_memory(value: &serde_json::Value) -> Result<(), String> {
+    let bytes = match value {
+        serde_json::Value::Null => return Ok(()),
+        serde_json::Value::String(s) if s == "none" => u64::MAX,
+        v => match v.as_f64() {
+            Some(gib) if gib > 0.0 => (gib * (1u64 << 30) as f64) as u64,
+            _ => return Err(format!("command_memory_gib must be a positive number of GiB or \"none\", not {v}")),
+        },
+    };
+    COMMAND_MEMORY.store(bytes, Ordering::Relaxed);
+    Ok(())
+}
+
 pub struct Outcome {
     /// Exit code, or minus the signal number; `None` when the timeout killed it.
     pub code: Option<i32>,
@@ -85,8 +99,10 @@ pub fn execute(command: &str, timeout: f64, cwd: Option<&Path>, values: &[(&str,
     unsafe {
         cmd.pre_exec(move || {
             libc::setsid();
-            let limit = libc::rlimit { rlim_cur: memory, rlim_max: memory };
-            libc::setrlimit(libc::RLIMIT_AS, &limit);
+            if memory != u64::MAX {
+                let limit = libc::rlimit { rlim_cur: memory as libc::rlim_t, rlim_max: memory as libc::rlim_t };
+                libc::setrlimit(libc::RLIMIT_AS, &limit);
+            }
             let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
             libc::setrlimit(libc::RLIMIT_CORE, &none);
             Ok(())

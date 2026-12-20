@@ -69,3 +69,31 @@ fn version() {
     let out = assay().arg("--version").output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), format!("assay {}", env!("CARGO_PKG_VERSION")));
 }
+
+/// The probes start the real program as it was started: by the name of the link it was called
+/// through, with SIGPIPE still ignored. `sh -c 'echo $0'` prints the name it was called by.
+#[cfg(target_os = "linux")]
+#[test]
+fn probes_keep_the_name_and_the_ignored_sigpipe() {
+    let d = assay_judge::TempDir::new("assay-cli-").unwrap();
+    let p = d.path();
+    std::fs::write(p.join("alias.sh"), "cd \"$(mktemp -d)\"\nln -s \"$1/sh\" ./other\n[ \"$(./other -c 'echo $0')\" = ./other ]\n").unwrap();
+    std::fs::write(
+        p.join("pipe.sh"),
+        "trap '' PIPE\nm=$(\"$1/sh\" -c 'grep ^SigIgn: /proc/self/status' | awk '{print $2}')\n[ $(( 0x$m & 0x1000 )) -ne 0 ]\n",
+    )
+    .unwrap();
+    let out = assay()
+        .args(["check", "--program", "/bin/sh", "--run", "sh {test}.sh {bin}", "--test", "alias", "--test", "pipe"])
+        .args(["--repeat", "1", "--probe", "status", "--command-memory", "none", "--out", "o"])
+        .current_dir(p)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let summary: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(summary["probes"], serde_json::json!(["status"]));
+    // neither test looks at the exit status, so both ignore the status probe; with the wrong name or
+    // SIGPIPE back to its default the wrapper alone would have broken them (n/a), and none would count
+    assert_eq!(summary["exercised"]["status"], 2, "{summary}");
+    assert_eq!(summary["ignored"]["status"], serde_json::json!(["alias", "pipe"]));
+}
