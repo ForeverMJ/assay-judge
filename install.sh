@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install the assay binary from a GitHub release.
 #   curl -fsSL https://raw.githubusercontent.com/ForeverMJ/assay-judge/main/install.sh | sh
-# ASSAY_VERSION=v0.2.0 picks a release (default: the latest); ASSAY_INSTALL_DIR the folder (default ~/.local/bin).
+# ASSAY_VERSION=v0.3.0 picks a release (default: the latest); ASSAY_INSTALL_DIR the folder (default ~/.local/bin).
 set -eu
 repo=ForeverMJ/assay-judge
 dir=${ASSAY_INSTALL_DIR:-$HOME/.local/bin}

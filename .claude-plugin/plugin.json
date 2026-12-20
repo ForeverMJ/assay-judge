@@ -1,6 +1,6 @@
 {
   "name": "assay-judge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Check whether a test suite would also accept a broken program: vacuous tests, ignored outputs, toolchain-dependent verdicts.",
   "author": { "name": "ForeverMJ" },
   "homepage": "https://github.com/ForeverMJ/assay-judge",
