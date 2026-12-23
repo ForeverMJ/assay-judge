@@ -1,0 +1,61 @@
+diff --git a/tests/max_bytes.rs b/tests/max_bytes.rs
+index a8e92b6..522d553 100644
+--- a/tests/max_bytes.rs
++++ b/tests/max_bytes.rs
+@@ -45,5 +45,9 @@ rgtest!(max_bytes_binary_quick, |dir: Dir, mut cmd: TestCommand| {
+ 
+     // With a small byte cap, we still see that it is a binary match and exit
+     // quickly without scanning the entire file.
+-    cmd.arg("--max-bytes=64").arg("Sherlock").arg("bin").assert_exit_code(0);
++    let expected = "\
++binary file matches (found \"\\0\" byte around offset 16)
++";
++    cmd.arg("--max-bytes=64").arg("Sherlock").arg("bin");
++    eqnice!(expected, cmd.stdout());
+ });
+diff --git a/tests/regression.rs b/tests/regression.rs
+index 4ddbcfb..0f93ecb 100644
+--- a/tests/regression.rs
++++ b/tests/regression.rs
+@@ -449,7 +449,7 @@ rgtest!(r483_matching_no_stdout, |dir: Dir, mut cmd: TestCommand| {
+ rgtest!(r483_non_matching_exit_code, |dir: Dir, mut cmd: TestCommand| {
+     dir.create("file.rs", "");
+     cmd.arg("--quiet").arg("--files").arg("--glob").arg("*.py");
+-    cmd.assert_err();
++    cmd.assert_exit_code(1);
+ });
+ 
+ // See: https://github.com/BurntSushi/ripgrep/issues/493
+diff --git a/tests/util.rs b/tests/util.rs
+index 3b86c51..f816a9e 100644
+--- a/tests/util.rs
++++ b/tests/util.rs
+@@ -339,10 +339,12 @@ impl TestCommand {
+     /// Runs the command and asserts that it resulted in an error exit code.
+     pub fn assert_err(&mut self) {
+         let o = self.raw_output();
+-        if o.status.success() {
++        // ripgrep fails with 1 (no match) or 2 (error); anything else,
++        // such as a panic or a signal, is a crash, not an expected failure.
++        if !matches!(o.status.code(), Some(1) | Some(2)) {
+             panic!(
+                 "\n\n===== {:?} =====\n\
+-                 command succeeded but expected failure!\
++                 expected failure with exit code 1 or 2!\
+                  \n\ncwd: {}\
+                  \n\ndir list: {:?}\
+                  \n\nstatus: {}\
+@@ -383,10 +385,11 @@ impl TestCommand {
+     /// Runs the command and asserts that something was printed to stderr.
+     pub fn assert_non_empty_stderr(&mut self) {
+         let o = self.cmd.output().unwrap();
+-        if o.status.success() || o.stderr.is_empty() {
++        let failed = matches!(o.status.code(), Some(1) | Some(2));
++        if !failed || o.stderr.is_empty() {
+             panic!(
+                 "\n\n===== {:?} =====\n\
+-                 command succeeded but expected failure!\
++                 expected failure with exit code 1 or 2 and an error message!\
+                  \n\ncwd: {}\
+                  \n\ndir list: {:?}\
+                  \n\nstatus: {}\

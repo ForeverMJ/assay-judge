@@ -1,0 +1,12 @@
+# uutils coreutils wc against GNU coreutils 9.12's tests/wc/*, one test at a time (run-gnu-test.sh).
+# Needs ASSAY_HOME (subjects/env.sh), UUTILS_SRC (uutils checkout at 412a009, `cargo build -p uu_wc`),
+# GNU_SRC and optionally UUTILS_LOCPATH (see run-gnu-test.sh and subjects/README.md).
+name = "uutils wc vs GNU coreutils 9.12 tests"
+program = "$UUTILS_SRC/target/debug/wc"
+tests = ['wc-cpu.sh','wc-files0-from.pl','wc-files0.sh','wc-nbsp.sh','wc-parallel.sh','wc-proc.sh','wc-sjis.sh','wc-total.sh','wc.pl']
+run = "$ASSAY_HOME/subjects/uutils-gnu/run-gnu-test.sh wc/{test} {bin}"
+timeout = 120
+repeat = 2
+
+[variants]
+"GNU wc 9.12" = "$GNU_SRC/src/wc"

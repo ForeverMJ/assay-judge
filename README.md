@@ -133,7 +133,11 @@ Reading the result:
 
 - [C2SaferRust](findings/c2saferrust.md): checkup of the acceptance tests of an LLM C-to-Rust translator.
 - [dr_wav](findings/dr_wav.md): mutation audit of an agent-translated audio decoder. A four-second differential check raised detection from 47% to 76%.
-- Issues found while auditing: [zlib-rs#654](https://github.com/trifectatechfoundation/zlib-rs/issues/654), [uutils/coreutils#17644](https://github.com/uutils/coreutils/issues/17644).
+- [uutils with GNU's tests](findings/uutils-gnu-tests.md): GNU's `wc-nbsp.sh` skips its checks when wc gets NBSP wrong, which hid a uutils wc bug in single-byte locales. Reported as [uutils/coreutils#17706](https://github.com/uutils/coreutils/issues/17706).
+- [zstd](findings/zstd.md): the regression test for a decoder fix passes without the fix, and a broken `--version` silently turns off checks in 12 tests. Reported as [meta/zstd#5225](https://github.com/meta/zstd/issues/5225).
+- [ripgrep](findings/ripgrep.md): 58 integration tests accept a crash as the expected error. Reported as [BurntSushi/ripgrep#3675](https://github.com/BurntSushi/ripgrep/issues/3675).
+- [fish](findings/fish.md): four tests pass with a fish that does nothing.
+- Issues found while auditing: [zlib-rs#654](https://github.com/trifectatechfoundation/zlib-rs/issues/654), [uutils/coreutils#17644](https://github.com/uutils/coreutils/issues/17644) (fixed).
 
 The configurations behind these are in [`subjects/`](subjects/README.md).
 

@@ -1,0 +1,15 @@
+# zstd's CLI tests (tests/cli-tests, runner run.py), checked against the zstd built in $ZSTD_SRC.
+#
+# ZSTD_SRC is a clone of https://github.com/facebook/zstd, built in place:
+#   git clone https://github.com/facebook/zstd $ZSTD_SRC && git -C $ZSTD_SRC checkout 6b69fd7
+#   make -C $ZSTD_SRC zstd && make -C $ZSTD_SRC/tests datagen
+# Then, from the assay folder:
+#   assay check subjects/zstd/checkup.toml --jobs 2 --out out/zstd
+# Paths below that do not start with $ZSTD_SRC are relative to this folder.
+name = "zstd cli-tests"
+program = "$ZSTD_SRC/programs/zstd"
+tests_command = "sh list.sh"
+run = "sh run.sh {bin} {test}"
+timeout = 300
+# compression/levels.sh needs more than the default 4 GiB of address space per command
+command_memory_gib = "none"

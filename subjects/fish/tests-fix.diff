@@ -1,0 +1,90 @@
+diff --git a/tests/checks/__fish_tried_to_embed_manpages.fish b/tests/checks/__fish_tried_to_embed_manpages.fish
+index dad154c..2e04387 100644
+--- a/tests/checks/__fish_tried_to_embed_manpages.fish
++++ b/tests/checks/__fish_tried_to_embed_manpages.fish
+@@ -11,3 +11,6 @@ switch $value
+         echo Expected embedded man pages to be detected as true iff using Cargo
+         echo got: $value
+ end
++
++echo done
++# CHECK: done
+diff --git a/tests/checks/check-all-fish-files.fish b/tests/checks/check-all-fish-files.fish
+index 8abeda2..1c33478 100644
+--- a/tests/checks/check-all-fish-files.fish
++++ b/tests/checks/check-all-fish-files.fish
+@@ -3,7 +3,8 @@
+ set -l workspace_root (path resolve -- (status dirname)/../../)
+ set timestamp_file $workspace_root/tests/.last-check-all-files
+ set -l find_args
+-if test -f $timestamp_file
++# Skip unchanged files only if the fish under test is older than the last check.
++if test -f $timestamp_file; and test $timestamp_file -nt $fish
+     set find_args -newer $timestamp_file
+ end
+ set -l fail_count 0
+@@ -16,4 +17,5 @@ if test "$fail_count" -eq 0
+     touch $timestamp_file 2>/dev/null
+ end
+ 
+-# No output is good output
++echo files that failed: $fail_count
++# CHECK: files that failed: 0
+diff --git a/tests/checks/output-buffering.fish b/tests/checks/output-buffering.fish
+index 603b428..557a20b 100644
+--- a/tests/checks/output-buffering.fish
++++ b/tests/checks/output-buffering.fish
+@@ -8,10 +8,18 @@ set -g nproc (
+     end
+ )
+ function run-concurrently
+-    for i in (seq (math "10 * min($nproc, 16)"))
+-        $fish -c $argv[1] &
++    set -l n (math "10 * min($nproc, 16)")
++    set -l out (
++        for i in (seq $n)
++            $fish -c "$argv[1]; and echo ok" &
++        end
++        wait
++    )
++    if test (count $out) -eq $n; and not string match -qv ok -- $out
++        echo all ok
++    else
++        echo expected $n times ok, got: $out
+     end
+-    wait
+ end
+ 
+ run-concurrently '
+@@ -22,6 +30,7 @@ run-concurrently '
+     test $t = AB
+     or echo $t
+ '
++# CHECK: all ok
+ 
+ run-concurrently '
+     eval "
+@@ -31,6 +40,7 @@ run-concurrently '
+     test $t = CD
+     or echo $t
+ '
++# CHECK: all ok
+ 
+ run-concurrently '
+     # block/function node output is buffered also
+@@ -42,3 +52,4 @@ run-concurrently '
+     test $t = EF
+     or echo $t
+ '
++# CHECK: all ok
+diff --git a/tests/checks/threads.fish b/tests/checks/threads.fish
+index 024bf77..c8b67d6 100644
+--- a/tests/checks/threads.fish
++++ b/tests/checks/threads.fish
+@@ -1,3 +1,6 @@
+ #RUN: %fish %s
+ # Check we can handle more than 64 threads (if not this HANGS!):
+ true (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true  (true )))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
++
++echo done
++# CHECK: done

@@ -1,0 +1,15 @@
+# uutils coreutils sort against GNU coreutils 9.12's tests/sort/*, one test at a time (run-gnu-test.sh).
+# Needs ASSAY_HOME (subjects/env.sh), UUTILS_SRC (uutils checkout at 412a009, `cargo build -p uu_sort`),
+# GNU_SRC and optionally UUTILS_LOCPATH (see run-gnu-test.sh and subjects/README.md).
+# Left out: sort-buffer-size (skips: cannot determine enough memory), sort-u-FMR and sort-stale-thread-mem
+# (need valgrind), sort-h-thousands-sep (needs an sv_SE locale with a blank thousands separator), and
+# sort-locale (SKIP in uutils CI; fails with locales from UUTILS_LOCPATH, which uutils sort does not read).
+name = "uutils sort vs GNU coreutils 9.12 tests"
+program = "$UUTILS_SRC/target/debug/sort"
+tests = ['sort-NaN-infloop.sh','sort-benchmark-random.sh','sort-compress-hang.sh','sort-compress-proc.sh','sort-compress.sh','sort-continue.sh','sort-debug-keys.sh','sort-debug-warn.sh','sort-discrim.sh','sort-exit-early.sh','sort-field-limit.sh','sort-files0-from.pl','sort-float.sh','sort-merge-fdlimit.sh','sort-merge.pl','sort-month.sh','sort-rand.sh','sort-spinlock-abuse.sh','sort-unique-segv.sh','sort-unique.sh','sort-version.sh','sort.pl']
+run = "$ASSAY_HOME/subjects/uutils-gnu/run-gnu-test.sh sort/{test} {bin}"
+timeout = 120
+repeat = 2
+
+[variants]
+"GNU sort 9.12" = "$GNU_SRC/src/sort"

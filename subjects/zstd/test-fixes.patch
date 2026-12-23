@@ -1,0 +1,245 @@
+diff --git a/tests/cli-tests/common/format.sh b/tests/cli-tests/common/format.sh
+--- a/tests/cli-tests/common/format.sh
++++ b/tests/cli-tests/common/format.sh
+@@ -4,7 +4,7 @@
+ 
+ zstd_supports_format()
+ {
+-	zstd -h | grep > $INTOVOID -- "--format=$1"
++	zstd -H | grep > $INTOVOID -- "--format=$1"
+ }
+ 
+ format_extension()
+diff --git a/tests/cli-tests/compression/basic.sh b/tests/cli-tests/compression/basic.sh
+--- a/tests/cli-tests/compression/basic.sh
++++ b/tests/cli-tests/compression/basic.sh
+@@ -1,5 +1,7 @@
+ #!/bin/sh
+ 
++. "$COMMON/format.sh"
++
+ set -e
+ 
+ # Uncomment the set -v line for debugging
+@@ -25,7 +27,7 @@
+ println bob | zstd | zstd -t
+ 
+ # Test keeping input file when compressing to stdout in gzip mode
+-if $(command -v $ZSTD_SYMLINK_DIR/gzip); then
++if zstd_supports_format gzip; then
+     $ZSTD_SYMLINK_DIR/gzip -c file       | zstd -t ; test -f file
+     $ZSTD_SYMLINK_DIR/gzip --stdout file | zstd -t ; test -f file
+ fi
+diff --git a/tests/cli-tests/compression/gzip-compat.sh b/tests/cli-tests/compression/gzip-compat.sh
+--- a/tests/cli-tests/compression/gzip-compat.sh
++++ b/tests/cli-tests/compression/gzip-compat.sh
+@@ -1,17 +1,23 @@
+ #!/bin/sh
+ 
++. "$COMMON/format.sh"
++
+ set -e
+ 
+ # Uncomment the set -v line for debugging
+ # set -v
+ 
+ # Test gzip specific compression option
+-if $(command -v $ZSTD_SYMLINK_DIR/gzip); then
++if zstd_supports_format gzip; then
+     $ZSTD_SYMLINK_DIR/gzip --fast file ; $ZSTD_SYMLINK_DIR/gzip -d file.gz
+     $ZSTD_SYMLINK_DIR/gzip --best file ; $ZSTD_SYMLINK_DIR/gzip -d file.gz
+ 
+     # Test -n / --no-name: do not embed original filename in archive
+-    $ZSTD_SYMLINK_DIR/gzip -n file           ; grep -qv file file.gz  ; $ZSTD_SYMLINK_DIR/gzip -d file.gz
+-    $ZSTD_SYMLINK_DIR/gzip --no-name file    ; grep -qv file file.gz  ; $ZSTD_SYMLINK_DIR/gzip -d file.gz
+-    $ZSTD_SYMLINK_DIR/gzip -c --no-name file | grep -qv file
++    $ZSTD_SYMLINK_DIR/gzip -n file
++    if grep -q file file.gz; then die "gzip -n stored the file name"; fi
++    $ZSTD_SYMLINK_DIR/gzip -d file.gz
++    $ZSTD_SYMLINK_DIR/gzip --no-name file
++    if grep -q file file.gz; then die "gzip --no-name stored the file name"; fi
++    $ZSTD_SYMLINK_DIR/gzip -d file.gz
++    if $ZSTD_SYMLINK_DIR/gzip -c --no-name file | grep -q file; then die "gzip -c --no-name stored the file name"; fi
+ fi
+diff --git a/tests/cli-tests/decompression/detectErrors.sh b/tests/cli-tests/decompression/detectErrors.sh
+--- a/tests/cli-tests/decompression/detectErrors.sh
++++ b/tests/cli-tests/decompression/detectErrors.sh
+@@ -5,7 +5,9 @@
+ GOLDEN_DIR="$ZSTD_REPO_DIR/tests/golden-decompression-errors/"
+ 
+ for file in "$GOLDEN_DIR"/*; do
+-    zstd -t $file && die "should have detected an error"
++    status=0
++    zstd -t "$file" || status=$?
++    [ "$status" -eq 1 ] || die "$file: expected exit status 1, got $status"
+ done
+ exit 0
+ 
+diff --git a/tests/cli-tests/decompression/reserved-content-size.sh b/tests/cli-tests/decompression/reserved-content-size.sh
+--- a/tests/cli-tests/decompression/reserved-content-size.sh
++++ b/tests/cli-tests/decompression/reserved-content-size.sh
+@@ -13,7 +13,7 @@
+ 
+ set -v
+ zstd -t unknown-size.zst
+-zstd -t reserved-size.zst && die "Must fail" ||:
+-zstd -d reserved-size.zst -c && die "Must fail" ||:
+-zstd -t error-size.zst && die "Must fail" ||:
+-zstd -d error-size.zst -c && die "Must fail" ||:
++if zstd -t reserved-size.zst; then die "Must fail"; fi
++if zstd -d reserved-size.zst -c; then die "Must fail"; fi
++if zstd -t error-size.zst; then die "Must fail"; fi
++if zstd -d error-size.zst -c; then die "Must fail"; fi
+diff --git a/tests/cli-tests/dictionaries/tiny-dictionary.sh b/tests/cli-tests/dictionaries/tiny-dictionary.sh
+--- a/tests/cli-tests/dictionaries/tiny-dictionary.sh
++++ b/tests/cli-tests/dictionaries/tiny-dictionary.sh
+@@ -13,4 +13,4 @@
+ set -v
+ zstd -d -D tiny-dict tiny.zst -c > tiny-out
+ cmp tiny-out tiny-expected
+-zstd -t tiny.zst && die "Must fail" ||:
++if zstd -t tiny.zst; then die "Must fail"; fi
+diff --git a/tests/cli-tests/file-handling/concat-parent-race.sh b/tests/cli-tests/file-handling/concat-parent-race.sh
+--- a/tests/cli-tests/file-handling/concat-parent-race.sh
++++ b/tests/cli-tests/file-handling/concat-parent-race.sh
+@@ -83,7 +83,7 @@
+ [ -z "${EXEC_PREFIX:-}" ] || exit 0
+ [ "$(uname -s)" = Linux ] || exit 0
+ [ "$(getconf LONG_BIT)" = 64 ] || exit 0
+-zstd --version | grep -Fq '(64-bit)' || exit 0
++if zstd --version | grep -Fq '(32-bit)'; then exit 0; fi
+ 
+ ${CC:-cc} -Wall -Wextra -Werror -shared -fPIC \
+     "$COMMON/parent-race.c" -ldl -o parent-race.so
+diff --git a/tests/cli-tests/file-handling/create-parent-race.sh b/tests/cli-tests/file-handling/create-parent-race.sh
+--- a/tests/cli-tests/file-handling/create-parent-race.sh
++++ b/tests/cli-tests/file-handling/create-parent-race.sh
+@@ -6,7 +6,7 @@
+ [ -z "${EXEC_PREFIX:-}" ] || exit 0
+ [ "$(uname -s)" = Linux ] || exit 0
+ [ "$(getconf LONG_BIT)" = 64 ] || exit 0
+-zstd --version | grep -Fq '(64-bit)' || exit 0
++if zstd --version | grep -Fq '(32-bit)'; then exit 0; fi
+ 
+ ${CC:-cc} -Wall -Wextra -Werror -shared -fPIC \
+     "$COMMON/parent-race.c" -ldl -o parent-race.so
+diff --git a/tests/cli-tests/file-handling/dst-rm-parent-race.sh b/tests/cli-tests/file-handling/dst-rm-parent-race.sh
+--- a/tests/cli-tests/file-handling/dst-rm-parent-race.sh
++++ b/tests/cli-tests/file-handling/dst-rm-parent-race.sh
+@@ -6,7 +6,7 @@
+ [ -z "${EXEC_PREFIX:-}" ] || exit 0
+ [ "$(uname -s)" = Linux ] || exit 0
+ [ "$(getconf LONG_BIT)" = 64 ] || exit 0
+-zstd --version | grep -Fq '(64-bit)' || exit 0
++if zstd --version | grep -Fq '(32-bit)'; then exit 0; fi
+ 
+ ${CC:-cc} -Wall -Wextra -Werror -shared -fPIC \
+     "$COMMON/parent-race.c" -ldl -o parent-race.so
+diff --git a/tests/cli-tests/file-handling/mtime-parent-race.sh b/tests/cli-tests/file-handling/mtime-parent-race.sh
+--- a/tests/cli-tests/file-handling/mtime-parent-race.sh
++++ b/tests/cli-tests/file-handling/mtime-parent-race.sh
+@@ -16,7 +16,7 @@
+ [ -z "${EXEC_PREFIX:-}" ] || exit 0
+ [ "$UNAME" = Linux ] || exit 0
+ [ "$(getconf LONG_BIT)" = 64 ] || exit 0
+-zstd --version | grep -Fq '(64-bit)' || exit 0
++if zstd --version | grep -Fq '(32-bit)'; then exit 0; fi
+ 
+ ${CC:-cc} -Wall -Wextra -Werror -shared -fPIC \
+     "$COMMON/parent-race.c" -ldl -o parent-race.so
+diff --git a/tests/cli-tests/file-handling/recursive-readdir.sh b/tests/cli-tests/file-handling/recursive-readdir.sh
+--- a/tests/cli-tests/file-handling/recursive-readdir.sh
++++ b/tests/cli-tests/file-handling/recursive-readdir.sh
+@@ -6,7 +6,7 @@
+ [ -z "${EXEC_PREFIX:-}" ] || exit 0
+ [ "$(uname -s)" = Linux ] || exit 0
+ [ "$(getconf LONG_BIT)" = 64 ] || exit 0
+-zstd --version | grep -Fq '(64-bit)' || exit 0
++if zstd --version | grep -Fq '(32-bit)'; then exit 0; fi
+ 
+ ${CC:-cc} -Wall -Wextra -Werror -shared -fPIC \
+     "$COMMON/readdir-error.c" -ldl -o readdir-error.so
+diff --git a/tests/cli-tests/file-handling/recursive-source-parent-race.sh b/tests/cli-tests/file-handling/recursive-source-parent-race.sh
+--- a/tests/cli-tests/file-handling/recursive-source-parent-race.sh
++++ b/tests/cli-tests/file-handling/recursive-source-parent-race.sh
+@@ -6,7 +6,7 @@
+ [ -z "${EXEC_PREFIX:-}" ] || exit 0
+ [ "$(uname -s)" = Linux ] || exit 0
+ [ "$(getconf LONG_BIT)" = 64 ] || exit 0
+-zstd --version | grep -Fq '(64-bit)' || exit 0
++if zstd --version | grep -Fq '(32-bit)'; then exit 0; fi
+ 
+ ${CC:-cc} -Wall -Wextra -Werror -shared -fPIC \
+     "$COMMON/parent-race.c" -ldl -o parent-race.so
+diff --git a/tests/cli-tests/file-handling/same-file-parent-race.sh b/tests/cli-tests/file-handling/same-file-parent-race.sh
+--- a/tests/cli-tests/file-handling/same-file-parent-race.sh
++++ b/tests/cli-tests/file-handling/same-file-parent-race.sh
+@@ -25,7 +25,7 @@
+ [ -z "${EXEC_PREFIX:-}" ] || exit 0
+ [ "$(uname -s)" = Linux ] || exit 0
+ [ "$(getconf LONG_BIT)" = 64 ] || exit 0
+-zstd --version | grep -Fq '(64-bit)' || exit 0
++if zstd --version | grep -Fq '(32-bit)'; then exit 0; fi
+ 
+ ${CC:-cc} -Wall -Wextra -Werror -shared -fPIC \
+     "$COMMON/parent-race.c" -ldl -o parent-race.so
+diff --git a/tests/cli-tests/file-handling/search-only-parent-race.sh b/tests/cli-tests/file-handling/search-only-parent-race.sh
+--- a/tests/cli-tests/file-handling/search-only-parent-race.sh
++++ b/tests/cli-tests/file-handling/search-only-parent-race.sh
+@@ -8,7 +8,7 @@
+ [ "$(uname -s)" = Linux ] || exit 0
+ [ "$(getconf LONG_BIT)" = 64 ] || exit 0
+ [ "$(id -u)" -ne 0 ] || exit 0
+-zstd --version | grep -Fq '(64-bit)' || exit 0
++if zstd --version | grep -Fq '(32-bit)'; then exit 0; fi
+ 
+ ${CC:-cc} -Wall -Wextra -Werror -shared -fPIC \
+     "$COMMON/parent-race.c" -ldl -o parent-race.so
+diff --git a/tests/cli-tests/file-handling/sigint-parent-race.sh b/tests/cli-tests/file-handling/sigint-parent-race.sh
+--- a/tests/cli-tests/file-handling/sigint-parent-race.sh
++++ b/tests/cli-tests/file-handling/sigint-parent-race.sh
+@@ -6,7 +6,7 @@
+ [ -z "${EXEC_PREFIX:-}" ] || exit 0
+ [ "$(uname -s)" = Linux ] || exit 0
+ [ "$(getconf LONG_BIT)" = 64 ] || exit 0
+-zstd --version | grep -Fq '(64-bit)' || exit 0
++if zstd --version | grep -Fq '(32-bit)'; then exit 0; fi
+ 
+ ${CC:-cc} -Wall -Wextra -Werror -shared -fPIC \
+     "$COMMON/parent-race.c" -ldl -o parent-race.so
+diff --git a/tests/cli-tests/file-handling/source-identity.sh b/tests/cli-tests/file-handling/source-identity.sh
+--- a/tests/cli-tests/file-handling/source-identity.sh
++++ b/tests/cli-tests/file-handling/source-identity.sh
+@@ -6,7 +6,7 @@
+ [ -z "${EXEC_PREFIX:-}" ] || exit 0
+ [ "$(uname -s)" = Linux ] || exit 0
+ [ "$(getconf LONG_BIT)" = 64 ] || exit 0
+-zstd --version | grep -Fq '(64-bit)' || exit 0
++if zstd --version | grep -Fq '(32-bit)'; then exit 0; fi
+ 
+ ${CC:-cc} -Wall -Wextra -Werror -shared -fPIC \
+     "$COMMON/source-identity.c" -ldl -o source-identity.so
+diff --git a/tests/cli-tests/file-handling/source-rm-parent-race.sh b/tests/cli-tests/file-handling/source-rm-parent-race.sh
+--- a/tests/cli-tests/file-handling/source-rm-parent-race.sh
++++ b/tests/cli-tests/file-handling/source-rm-parent-race.sh
+@@ -6,7 +6,7 @@
+ [ -z "${EXEC_PREFIX:-}" ] || exit 0
+ [ "$(uname -s)" = Linux ] || exit 0
+ [ "$(getconf LONG_BIT)" = 64 ] || exit 0
+-zstd --version | grep -Fq '(64-bit)' || exit 0
++if zstd --version | grep -Fq '(32-bit)'; then exit 0; fi
+ 
+ ${CC:-cc} -Wall -Wextra -Werror -shared -fPIC \
+     "$COMMON/parent-race.c" -ldl -o parent-race.so
+diff --git a/tests/cli-tests/file-handling/source-size-parent-race.sh b/tests/cli-tests/file-handling/source-size-parent-race.sh
+--- a/tests/cli-tests/file-handling/source-size-parent-race.sh
++++ b/tests/cli-tests/file-handling/source-size-parent-race.sh
+@@ -6,7 +6,7 @@
+ [ -z "${EXEC_PREFIX:-}" ] || exit 0
+ [ "$(uname -s)" = Linux ] || exit 0
+ [ "$(getconf LONG_BIT)" = 64 ] || exit 0
+-zstd --version | grep -Fq '(64-bit)' || exit 0
++if zstd --version | grep -Fq '(32-bit)'; then exit 0; fi
+ 
+ ${CC:-cc} -Wall -Wextra -Werror -shared -fPIC \
+     "$COMMON/parent-race.c" -ldl -o parent-race.so

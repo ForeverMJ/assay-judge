@@ -1,0 +1,12 @@
+# ripgrep (revision 3e85c6c): its integration tests (tests/tests.rs, 386 tests), checked against the
+# debug rg. Each test runs alone, pointed at {bin}/rg through CARGO_BIN_EXE_rg.
+#
+# Needs: . subjects/env.sh, and RIPGREP_SRC set to a ripgrep checkout at 3e85c6c in which
+#   cargo test --features pcre2 --test integration --no-run
+# has been run (rustc >= 1.96; see subjects/README.md). For example RIPGREP_SRC=$SUBJECTS/ripgrep.
+name = "ripgrep integration tests (revision 3e85c6c, --features pcre2)"
+program = "$RIPGREP_SRC/target/debug/rg"
+tests_command = "$ASSAY_HOME/subjects/ripgrep/list-tests.sh $RIPGREP_SRC"
+run = "$ASSAY_HOME/subjects/ripgrep/run-test.sh $RIPGREP_SRC {test} {bin}"
+timeout = 60
+repeat = 2

@@ -1,0 +1,14 @@
+# fish shell, littlecheck suite (tests/checks/*.fish), checked against the release build of fish.
+# Needs FISH_SRC: a clone of https://github.com/fish-shell/fish-shell at 7a130db, built with
+#   cargo build --release            (gives target/release/fish, fish_indent, fish_key_reader)
+# and ASSAY_HOME (from subjects/env.sh). Run: assay check subjects/fish/checkup.toml --out out/fish --jobs 2
+# tests.txt: the 200 tests that passed in a plain run of tests/test_driver.py here, minus check-completions
+# (82 s) and complete (20 s). Skipped tests depend on the machine (sphinx, msgfmt, man, ...).
+# Delete $FISH_SRC/tests/.last-check-all-files before a run: check-all-fish-files only checks .fish files newer
+# than that stamp, so after one passing run it checks nothing.
+# config-paths and invocation fail when fish runs from {bin}: fish finds etc/ relative to its executable.
+name = "fish shell checks (7a130db)"
+program = "$FISH_SRC/target/release/fish"
+tests_command = "cat $ASSAY_HOME/subjects/fish/tests.txt"
+run = "$ASSAY_HOME/subjects/fish/run.sh $FISH_SRC {test} {bin}"
+timeout = 120
