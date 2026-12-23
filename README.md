@@ -35,7 +35,24 @@ git clone https://github.com/ForeverMJ/assay-judge && cd assay-judge
 assay check examples/quickstart/checkup.toml --out /tmp/qs
 ```
 
-The example takes under a second. It is a six-test suite for a small uniq, and each test's comment says what is wrong with it. The report is in `/tmp/qs/checkup.md`.
+The example takes under a second. It is a six-test suite for a small uniq, and each test's comment says what is wrong with it. The command prints, in part:
+
+```
+1 test passes with every stand-in, so it cannot reject any program.
+Never started the program (skipped itself, or ran something else):
+  large-input
+
+2 more tests pass with some stand-ins, so on their own they cannot tell the program from them:
+  counts-lines  echo stdin
+  missing-file  exit 1, crash
+
+When the program ...              tests that still passed
+  loses its standard output       0 of 3
+  loses its error messages        1 of 1    missing-file
+  exits with the opposite status  3 of 5    counts-lines, removes-duplicates, counts-repeats
+```
+
+The table with every test is in `/tmp/qs/checkup.md`.
 
 ## Check your own tests
 
@@ -71,7 +88,7 @@ Each test that passes twice on the accepted program is run again:
 - **with probes**: the real program behind a wrapper that changes one observable thing. The wrapper can drop stdout, drop stderr, flip the exit status, change the failure code, turn a failure into a crash, or corrupt the files the program wrote. A test that still passes never looked at that thing. The wrapper starts the program as it was started itself: by the name it was called by (a link such as `zstdcat` works), with the same ignored signals and signal mask. It adds about 1 ms per call.
 - **with the other builds** you name, such as another compiler, a release profile or the original program. A test whose verdict changes depends on more than the program's source.
 
-The command prints a JSON summary, and writes `checkup.md` and the raw runs (`check.json`) to the output folder. `--fail-on vacuous` (or `suite`) makes it exit 1 when it finds vacuous tests (or stand-ins the whole suite accepts), for any CI system.
+At a terminal the command prints a short text summary; piped or redirected, or with `--json`, it prints the same findings as JSON for scripts and agents. It writes `checkup.md` and the raw runs (`check.json`) to the output folder. `--fail-on vacuous` (or `suite`) makes it exit 1 when it finds vacuous tests (or stand-ins the whole suite accepts), for any CI system.
 
 The stand-ins and probes are the assay binary itself, linked into `{bin}` under the program's name, so the tests' environment needs no interpreter: a static Linux build runs in any container. If the tests run in a sandbox, mount `{bin}` there writable.
 
@@ -121,6 +138,7 @@ assay audit judge.toml --out audit --jobs 4 --limit 600
 - Before reporting a survivor, Assay builds it a second time. If that build matches the original binary, it is counted as unchanged; if it differs from the first build, the survivor is excluded as unstable.
 - The audit aborts if a judge rejects the unmodified code or if the build is not reproducible.
 - `--survivors-of DIR` asks a new judge only about what the old ones accepted.
+- Like `check`, it prints text at a terminal (the rate and the functions where no change was noticed) and JSON otherwise or with `--json`; `report.md` lists every survivor.
 - On Linux the whole run is held under `--memory` (default 8G, via `systemd-run`), and each command under 4 GiB of address space (`command_memory_gib`). macOS has neither, so pass `--memory none` there; its linker also tends to give a different binary on every build, which the audit detects and refuses.
 
 Reading the result:

@@ -491,3 +491,137 @@ pub fn markdown(result: &Value) -> String {
     ]);
     l.join("\n") + "\n"
 }
+
+/// Two columns, the first as wide as its longest entry up to 40; a longer entry puts its detail on the next line.
+fn columns(l: &mut Vec<String>, items: &[(String, String)], max: usize) {
+    let width = items.iter().take(max).map(|i| i.0.chars().count()).filter(|&w| w <= 40).max().unwrap_or(0);
+    for (name, detail) in items.iter().take(max) {
+        if detail.is_empty() {
+            l.push(format!("  {name}"));
+        } else if name.chars().count() > width {
+            l.push(format!("  {name}"));
+            l.push(format!("  {:width$}  {detail}", ""));
+        } else {
+            l.push(format!("  {name:<width$}  {detail}"));
+        }
+    }
+    if items.len() > max {
+        l.push(format!("  and {} more", items.len() - max));
+    }
+}
+
+/// The findings as text for a person at a terminal. The details are in the report.
+pub fn text(result: &Value, report: &Path) -> String {
+    const ROWS: usize = 10;
+    let rows = classify(result);
+    let s = summary(result);
+    let strings = |v: &Value| -> Vec<String> {
+        v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect()
+    };
+    let bare = |names: &[String]| -> Vec<(String, String)> { names.iter().map(|n| (n.clone(), String::new())).collect() };
+    let passing = s["passing"].as_u64().unwrap_or(0) as usize;
+    let mut l = vec![
+        format!("Checkup: {}", result["name"].as_str().unwrap_or("")),
+        format!("{passing} of {} pass on the accepted program.", plural(rows.len(), "test", "tests")),
+    ];
+    for (key, what) in [("failing", "Failing"), ("flaky", "Flaky")] {
+        let names = strings(&s[key]);
+        if !names.is_empty() {
+            l.push(format!("{what}, so not checked further:"));
+            columns(&mut l, &bare(&names), ROWS);
+        }
+    }
+
+    // the tests a do-nothing program passes
+    let vacuous = strings(&s["vacuous"]);
+    let never_ran = strings(&s["never_ran_the_program"]);
+    l.push(String::new());
+    if vacuous.is_empty() {
+        l.push("No test passes with every stand-in.".into());
+    } else {
+        l.push(format!(
+            "{} with every stand-in, so {} reject any program.",
+            plural(vacuous.len(), "test passes", "tests pass"),
+            if vacuous.len() == 1 { "it cannot" } else { "they cannot" }
+        ));
+        let (skipped, blind): (Vec<String>, Vec<String>) = vacuous.into_iter().partition(|t| never_ran.contains(t));
+        for (group, why) in [
+            (skipped, "Never started the program (skipped itself, or ran something else):"),
+            (blind, "Ran the program but checked nothing a stand-in gets wrong:"),
+        ] {
+            if !group.is_empty() {
+                l.push(why.into());
+                columns(&mut l, &bare(&group), ROWS);
+            }
+        }
+    }
+    let trivial = strings(&s["matched_by_a_standin"]);
+    if !trivial.is_empty() {
+        l.push(String::new());
+        l.push(format!(
+            "{} with some stand-ins, so on their own they cannot tell the program from them:",
+            plural(trivial.len(), "more test passes", "more tests pass")
+        ));
+        let items: Vec<(String, String)> =
+            trivial.iter().map(|t| (t.clone(), strings(&s["standins_passed"][t]).join(", "))).collect();
+        columns(&mut l, &items, ROWS);
+    }
+    let accepted = strings(&s["standins_the_suite_accepts"]);
+    l.push(String::new());
+    l.push(if accepted.is_empty() {
+        "The suite as a whole rejects every stand-in.".into()
+    } else {
+        format!("The suite as a whole ACCEPTS the stand-in{} {}.", if accepted.len() > 1 { "s" } else { "" }, accepted.join(", "))
+    });
+
+    // what the probes changed and who noticed
+    let labels = [
+        ("stdout", "loses its standard output"),
+        ("stderr", "loses its error messages"),
+        ("status", "exits with the opposite status"),
+        ("exit-code", "fails with another exit code"),
+        ("crash", "crashes instead of failing"),
+        ("files", "writes a corrupted file"),
+    ];
+    let probes = probes_of(result);
+    l.push(String::new());
+    l.push(format!("{:<34}{}", "When the program ...", "tests that still passed"));
+    for (m, label) in labels.into_iter().filter(|(m, _)| probes.iter().any(|p| p == m)) {
+        let ignored = strings(&s["ignored"][m]);
+        let made = s["exercised"][m].as_u64().unwrap_or(0);
+        let line = if made == 0 {
+            format!("  {label:<32}no test made it happen")
+        } else if (1..=3).contains(&ignored.len()) {
+            format!("  {label:<32}{:<10}{}", format!("{} of {made}", ignored.len()), ignored.join(", "))
+        } else {
+            format!("  {label:<32}{} of {made}", ignored.len())
+        };
+        l.push(line);
+    }
+    let unwatched = strings(&s["files_not_watched"]);
+    if !unwatched.is_empty() {
+        l.push(format!(
+            "  Files were not watched in {}: more than {MAX_FILES} files.",
+            plural(unwatched.len(), "test", "tests")
+        ));
+    }
+    if probes.len() < MODES.len() {
+        let skipped: Vec<&str> = MODES.iter().copied().filter(|m| !probes.iter().any(|p| p == m)).collect();
+        l.push(format!("  Not run: {}.", skipped.join(", ")));
+    }
+
+    if result["variants"].as_object().is_some_and(|v| !v.is_empty()) {
+        let changes = s["verdict_changes"].as_object().cloned().unwrap_or_default();
+        l.push(String::new());
+        if changes.is_empty() {
+            l.push("No test changes verdict with the other builds.".into());
+        } else {
+            l.push(format!("{} verdict with another build:", plural(changes.len(), "test changes", "tests change")));
+            let items: Vec<(String, String)> = changes.iter().map(|(t, b)| (t.clone(), strings(b).join(", "))).collect();
+            columns(&mut l, &items, ROWS);
+        }
+    }
+    l.push(String::new());
+    l.push(format!("Every test, and the names behind each count: {}", report.display()));
+    l.join("\n") + "\n"
+}

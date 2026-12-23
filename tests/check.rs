@@ -91,7 +91,21 @@ fn quickstart_finds_what_its_comments_say() {
         let mut config = assay_judge::config_value(&text).unwrap();
         config["base"] = json!(example);
         let d = TempDir::new("assay-test-").unwrap();
-        let s = summary(&check(&config, &d.path().join("out"), 4, &quiet).unwrap());
+        let result = check(&config, &d.path().join("out"), 4, &quiet).unwrap();
+        let s = summary(&result);
+        let t = assay_judge::check::text(&result, Path::new("out/checkup.md"));
+        for line in [
+            "6 of 6 tests pass on the accepted program.",
+            "1 test passes with every stand-in, so it cannot reject any program.",
+            "Never started the program (skipped itself, or ran something else):\n  large-input\n",
+            "  missing-file  exit 1, crash",
+            "  crashes instead of failing      1 of 1    missing-file",
+            "  loses its standard output       0 of 3\n",
+            "2 tests change verdict with another build:",
+            "out/checkup.md",
+        ] {
+            assert!(t.contains(line), "{line:?} not in:\n{t}");
+        }
         let strings = |v: &Value| {
             let mut x: Vec<String> = v.as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect();
             x.sort();

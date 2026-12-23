@@ -97,3 +97,26 @@ fn probes_keep_the_name_and_the_ignored_sigpipe() {
     assert_eq!(summary["exercised"]["status"], 2, "{summary}");
     assert_eq!(summary["ignored"]["status"], serde_json::json!(["alias", "pipe"]));
 }
+
+/// A person at a terminal gets text; a pipe, or --json, gets the JSON summary.
+#[cfg(target_os = "linux")]
+#[test]
+fn text_at_a_terminal() {
+    if Command::new("script").arg("--version").output().is_err() {
+        return; // util-linux script gives the command a terminal
+    }
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/quickstart/checkup.toml");
+    let d = assay_judge::TempDir::new("assay-cli-").unwrap();
+    let at_terminal = |extra: &str| {
+        let command = format!("{} check {} --out out {extra} 2>/dev/null", env!("CARGO_BIN_EXE_assay"), example.display());
+        let o = Command::new("script").args(["-q", "-e", "-c", &command, "/dev/null"]).current_dir(d.path()).output().unwrap();
+        assert!(o.status.success());
+        String::from_utf8_lossy(&o.stdout).replace("\r\n", "\n")
+    };
+    let t = at_terminal("");
+    assert!(t.starts_with("Checkup: quickstart"), "{t}");
+    assert!(t.contains("1 test passes with every stand-in"), "{t}");
+    let j = at_terminal("--json");
+    let summary: serde_json::Value = serde_json::from_str(j.trim()).unwrap();
+    assert_eq!(summary["vacuous"], serde_json::json!(["large-input"]));
+}

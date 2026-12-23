@@ -45,6 +45,8 @@ Check the config first with one test and `--repeat 1`. If no test passes on the 
 
 ## Read the JSON on stdout
 
+Assay prints JSON when stdout is not a terminal, which is the case when an agent runs it through a shell tool. If your tool gives commands a terminal, pass `--json` (version 0.4 and later) or redirect stdout to a file.
+
 | Key | Meaning |
 |---|---|
 | `vacuous` | Tests that pass with every stand-in, so they cannot reject anything. Report these first. |

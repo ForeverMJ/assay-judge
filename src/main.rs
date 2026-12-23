@@ -61,6 +61,9 @@ struct CheckArgs {
     /// Exit 1 when there are vacuous tests (vacuous), or also stand-ins the whole suite accepts (suite)
     #[arg(long, value_parser = ["none", "vacuous", "suite"], default_value = "none")]
     fail_on: String,
+    /// Print the JSON summary even at a terminal (it is printed whenever stdout is not one)
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Args)]
@@ -85,6 +88,9 @@ struct AuditArgs {
     /// Memory ceiling for the whole run, through systemd-run ('none' to disable)
     #[arg(long, default_value = "8G")]
     memory: String,
+    /// Print the JSON summary even at a terminal (it is printed whenever stdout is not one)
+    #[arg(long)]
+    json: bool,
 }
 
 fn progress(message: &str) {
@@ -167,7 +173,11 @@ fn run_check(a: CheckArgs) {
     std::fs::write(&report, check::markdown(&result)).unwrap_or_else(|e| fail(&report.display().to_string(), e));
     let mut summary = check::summary(&result);
     summary["report"] = json!(report.display().to_string());
-    println!("{summary}");
+    if wants_json(a.json) {
+        println!("{summary}");
+    } else {
+        print!("{}", check::text(&result, &report));
+    }
     let names = |key: &str| -> Vec<String> {
         summary[key].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect()
     };
@@ -226,12 +236,22 @@ fn run_audit(a: AuditArgs, raw: &[String]) {
     let result = audit::audit(&config, &a.out, &options).unwrap_or_else(|e| fail("audit aborted", e));
     let path = a.out.join("report.md");
     std::fs::write(&path, report::markdown(&result)).unwrap_or_else(|e| fail(&path.display().to_string(), e));
+    if !wants_json(a.json) {
+        print!("{}", report::text(&result, &path));
+        return;
+    }
     let s = report::summarize(&result);
     println!(
         "{}",
         json!({"distinct": s.distinct, "caught": s.caught, "accepted": s.survived.len(),
                "statuses": s.statuses, "report": path.display().to_string()})
     );
+}
+
+/// JSON for scripts and agents, text for a person: stdout at a terminal gets text unless --json.
+fn wants_json(flag: bool) -> bool {
+    use std::io::IsTerminal;
+    flag || !std::io::stdout().is_terminal()
 }
 
 fn main() {

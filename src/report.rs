@@ -164,6 +164,49 @@ pub fn markdown(audit: &Value) -> String {
     l.join("\n") + "\n"
 }
 
+/// The result as text for a person at a terminal. The details are in the report.
+pub fn text(audit: &Value, report: &std::path::Path) -> String {
+    let s = summarize(audit);
+    let (n, k) = (s.distinct, s.caught);
+    let count = |key: &str| s.statuses.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let mut l = vec![format!("Audit: {}", audit["name"].as_str().unwrap_or(""))];
+    if n == 0 {
+        l.push("No mutant could be tested.".into());
+    } else {
+        l.push(format!(
+            "The judges rejected {k} of {n} distinct mutants ({}) and accepted {}.",
+            percent(k as f64 / n as f64),
+            n - k
+        ));
+    }
+    let excluded: Vec<String> = [("unchanged", "compiled to the original"), ("unstable", "built differently twice"), ("invalid", "did not compile")]
+        .iter()
+        .filter(|(key, _)| count(key) > 0)
+        .map(|(key, label)| format!("{} {label}", count(key)))
+        .collect();
+    if !excluded.is_empty() {
+        l.push(format!("Excluded: {}.", excluded.join(", ")));
+    }
+    if count("timeout") > 0 {
+        l.push(format!("{} timed out and are counted as rejected.", count("timeout")));
+    }
+    let mut blind: Vec<_> = s.functions.iter().filter(|f| f.1 == 0).collect();
+    blind.sort_by_key(|f| std::cmp::Reverse(f.2));
+    if !blind.is_empty() {
+        l.push(String::new());
+        l.push("Functions where no change was noticed:".into());
+        for (f, _, t) in blind.iter().take(10) {
+            l.push(format!("  {f}  ({t} accepted)"));
+        }
+        if blind.len() > 10 {
+            l.push(format!("  and {} more", blind.len() - 10));
+        }
+    }
+    l.push(String::new());
+    l.push(format!("Survivors and details: {}", report.display()));
+    l.join("\n") + "\n"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
