@@ -76,6 +76,8 @@ timeout = 60
 # command_memory_gib = 8                 # optional: address-space ceiling per test command (default 4, or "none")
 # files_ignore = ["*.log", "tmp/"]       # optional: files the files probe leaves alone (.gitignore-style patterns)
 # setup_failure = "Bail out!|there is no working Git"   # optional: output that marks a failure in the harness's setup
+# [known]                                 # optional: tests whose findings you looked at and keep, with the reason
+# large-input = "skips itself unless the 1 GB fixture is there"
 
 [variants]                               # optional: other builds to compare
 "release" = "target/release/mytool"
@@ -100,7 +102,7 @@ Each test that passes twice on the accepted program is run again:
 
 Two outcomes are neither a pass nor a rejection. A run that **times out** is reported as a timeout: a test that waits forever for a stand-in's answer has not shown it can reject one. A run whose output matches **`setup_failure`** failed in the harness's own setup, before any of the test's checks ran (git's test-lib, for one, refuses to start without a working `git init`); the report counts these apart, so a suite is not called strong because its setup breaks. When a probe's change goes unnoticed, the report says what it changed: which call of the program (its arguments) or which file.
 
-At a terminal the command prints a short text summary; piped or redirected, or with `--json`, it prints the same findings as JSON for scripts and agents. It writes `checkup.md` and the raw runs (`check.json`) to the output folder. `--fail-on vacuous` (or `suite`) makes it exit 1 when it finds vacuous tests (or stand-ins the whole suite accepts), for any CI system.
+At a terminal the command prints a short text summary; piped or redirected, or with `--json`, it prints the same findings as JSON for scripts and agents. It writes `checkup.md` and the raw runs (`check.json`) to the output folder. `--fail-on vacuous` (or `suite`) makes it exit 1 when it finds vacuous tests (or stand-ins the whole suite accepts), for any CI system. Tests listed under `[known]` with a reason are still reported, marked known, but do not fail the run; a listed test with nothing left to find is reported too, so the list does not outlive its reasons.
 
 The stand-ins and probes are the assay binary itself, linked into `{bin}` under the program's name, so the tests' environment needs no interpreter: a static Linux build runs in any container. If the tests run in a sandbox, mount `{bin}` there writable.
 

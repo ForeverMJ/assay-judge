@@ -147,6 +147,30 @@ fn init_writes_a_config_that_checks() {
     assert_eq!(summary["vacuous"], serde_json::json!(["large-input"]));
 }
 
+/// Tests listed under [known] do not fail a run; a listed test with nothing found is reported as stale.
+#[test]
+fn known_findings_do_not_fail_the_run() {
+    let d = assay_judge::TempDir::new("assay-cli-").unwrap();
+    let qs = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/quickstart");
+    let p = d.path().join("qs");
+    assert!(Command::new("cp").arg("-r").arg(&qs).arg(&p).status().unwrap().success());
+    let config = p.join("checkup.toml");
+    let run = |out: &str| assay().arg("check").arg(&config).args(["--fail-on", "vacuous", "--out"]).arg(d.path().join(out)).output().unwrap();
+    assert_eq!(run("a").status.code(), Some(1));
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text.push_str("\n[known]\nlarge-input = \"needs a 1 GB fixture\"\ngone = \"a test that was removed\"\n");
+    std::fs::write(&config, &text).unwrap();
+    let o = run("b");
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    let summary: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(summary["vacuous"], serde_json::json!(["large-input"])); // still reported
+    assert_eq!(summary["known_but_clean"], serde_json::json!(["gone"]));
+    std::fs::write(&config, text.replace("\"a test that was removed\"", "3")).unwrap();
+    let o = run("c");
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("[known]"));
+}
+
 #[test]
 fn init_explains_what_it_cannot_guess() {
     let d = assay_judge::TempDir::new("assay-cli-").unwrap();

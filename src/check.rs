@@ -91,6 +91,18 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
         Some(p) => Some(regex::Regex::new(p).map_err(|e| format!("setup_failure: {e}"))?),
         None => None,
     };
+    let known = match &config["known"] {
+        Value::Null => Map::new(),
+        Value::Object(m) => {
+            for (t, why) in m {
+                if !why.is_string() {
+                    return Err(format!("[known] maps a test to the reason its findings are kept; {t} has {why}"));
+                }
+            }
+            m.clone()
+        }
+        other => return Err(format!("[known] must be a table of test = \"reason\", not {other}")),
+    };
     let tests = tests_of(config, &base, timeout)?;
     let work = out.join("work");
     let _ = fs::remove_dir_all(&work);
@@ -220,7 +232,7 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
     let result = json!({
         "name": config["name"].as_str().unwrap_or(&name), "program": program.display().to_string(),
         "programSha256": digest, "variants": vmap, "run": run_command, "repeat": repeat, "probes": probes,
-        "files_ignore": ignore, "setup_failure": config["setup_failure"],
+        "files_ignore": ignore, "setup_failure": config["setup_failure"], "known": known,
         "tests": tests, "records": records,
     });
     fs::write(out.join("check.json"), serde_json::to_string_pretty(&result).unwrap()).map_err(|e| e.to_string())?;
@@ -375,6 +387,15 @@ pub fn summary(result: &Value) -> Value {
         }
     }
     let unwatched: Vec<&Row> = passing.iter().copied().filter(|r| r.probe("files") == Some("too many files")).collect();
+    // tests listed under [known] that no longer have a finding: the list should not outlive its reasons
+    let known = result["known"].as_object().cloned().unwrap_or_default();
+    let flagged = |t: &str| {
+        vacuous_names.iter().any(|n| n == t)
+            || trivial.iter().any(|r| r.test == t)
+            || never_ran.iter().any(|r| r.test == t)
+            || passing.iter().any(|r| r.test == t && r.probes.iter().any(|p| p.1 == "ignored"))
+    };
+    let known_but_clean: Vec<&String> = known.keys().filter(|t| !flagged(t)).collect();
     json!({
         "tests": rows.len(), "passing": passing.len(),
         "failing": names(rows.iter().filter(|r| r.baseline == "fail").collect()),
@@ -384,7 +405,7 @@ pub fn summary(result: &Value) -> Value {
         "standins_the_suite_accepts": accepted, "ignored": ignored, "exercised": exercised,
         "verdict_changes": changes, "probes": probes_of(result), "files_not_watched": names(unwatched),
         "standin_timeouts": by_verdict("timeout"), "rejected_in_setup": by_verdict("setup"),
-        "ignored_changes": ignored_changes,
+        "ignored_changes": ignored_changes, "known": known, "known_but_clean": known_but_clean,
     })
 }
 
@@ -506,6 +527,14 @@ pub fn markdown(result: &Value) -> String {
         let skipped: Vec<&str> = MODES.iter().copied().filter(|m| !probes.iter().any(|p| p == m)).collect();
         l.push(format!("  - Not run in this checkup: {}.", skipped.join(", ")));
     }
+    let known = s["known"].as_object().cloned().unwrap_or_default();
+    if !known.is_empty() {
+        l.push(format!(
+            "- {} listed under `[known]` in the config, findings kept on purpose; `--fail-on` leaves them out \
+             (see Known below).",
+            plural(known.len(), "test is", "tests are")
+        ));
+    }
     if has_variants {
         let n = s["verdict_changes"].as_object().map(Map::len).unwrap_or(0);
         l.push(format!(
@@ -549,7 +578,8 @@ pub fn markdown(result: &Value) -> String {
             .to_string()
         }));
         let base = if r.never_ran && r.baseline == "pass" { "pass, *never ran*" } else { r.baseline };
-        l.push(format!("| `{}` | {} | {} |", r.test, base, cells.join(" | ")));
+        let mark = if known.contains_key(&r.test) { " (known)" } else { "" };
+        l.push(format!("| `{}`{mark} | {} | {} |", r.test, base, cells.join(" | ")));
     }
     if has_variants {
         let names: Vec<&String> = result["variants"].as_object().unwrap().keys().collect();
@@ -582,6 +612,14 @@ pub fn markdown(result: &Value) -> String {
                 let more = if changes.len() > 3 { format!(", and {} more", changes.len() - 3) } else { String::new() };
                 l.push(format!("- `{}`, {m}: {}{more}", r.test, shown.join(", ")));
             }
+        }
+    }
+    if !known.is_empty() {
+        l.extend([String::new(), "## Known".into(), String::new()]);
+        let clean: Vec<String> = s["known_but_clean"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+        for (t, why) in &known {
+            let now = if clean.contains(t) { " *Nothing is found in this test any more: take it off the list.*" } else { "" };
+            l.push(format!("- `{t}`: {}{now}", why.as_str().unwrap_or("")));
         }
     }
     l.extend([
@@ -626,7 +664,10 @@ pub fn text(result: &Value, report: &Path) -> String {
     let strings = |v: &Value| -> Vec<String> {
         v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect()
     };
-    let bare = |names: &[String]| -> Vec<(String, String)> { names.iter().map(|n| (n.clone(), String::new())).collect() };
+    let known = s["known"].as_object().cloned().unwrap_or_default();
+    let bare = |names: &[String]| -> Vec<(String, String)> {
+        names.iter().map(|n| (n.clone(), if known.contains_key(n) { "known".to_string() } else { String::new() })).collect()
+    };
     let passing = s["passing"].as_u64().unwrap_or(0) as usize;
     let mut l = vec![
         format!("Checkup: {}", result["name"].as_str().unwrap_or("")),
@@ -670,8 +711,13 @@ pub fn text(result: &Value, report: &Path) -> String {
             "{} with some stand-ins, so on their own they cannot tell the program from them:",
             plural(trivial.len(), "more test passes", "more tests pass")
         ));
-        let items: Vec<(String, String)> =
-            trivial.iter().map(|t| (t.clone(), strings(&s["standins_passed"][t]).join(", "))).collect();
+        let items: Vec<(String, String)> = trivial
+            .iter()
+            .map(|t| {
+                let k = if known.contains_key(t) { " (known)" } else { "" };
+                (t.clone(), format!("{}{k}", strings(&s["standins_passed"][t]).join(", ")))
+            })
+            .collect();
         columns(&mut l, &items, ROWS);
     }
     let accepted = strings(&s["standins_the_suite_accepts"]);
@@ -754,6 +800,19 @@ pub fn text(result: &Value, report: &Path) -> String {
             l.push(format!("{} verdict with another build:", plural(changes.len(), "test changes", "tests change")));
             let items: Vec<(String, String)> = changes.iter().map(|(t, b)| (t.clone(), strings(b).join(", "))).collect();
             columns(&mut l, &items, ROWS);
+        }
+    }
+    if !known.is_empty() {
+        let clean = strings(&s["known_but_clean"]);
+        l.push(String::new());
+        l.push(format!(
+            "{} under [known] in the config; --fail-on leaves {} out.",
+            plural(known.len(), "test is", "tests are"),
+            if known.len() == 1 { "it" } else { "them" }
+        ));
+        if !clean.is_empty() {
+            l.push("Nothing is found in these any more, so take them off the list:".into());
+            columns(&mut l, &bare(&clean), ROWS);
         }
     }
     l.push(String::new());

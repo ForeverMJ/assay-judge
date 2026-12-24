@@ -68,6 +68,7 @@ stdout is a JSON summary (`--json` keeps it JSON even when the shell gives the c
 | `failing`, `flaky` | Tests left out because they did not pass twice on the accepted program. |
 | `ignored_changes.<probe>.<test>` | What a probe changed that the test ignored: which call of the program, or which file. Quote it when suggesting a fix. |
 | `rejected_in_setup`, `standin_timeouts` | Stand-ins a test rejected only in the harness's setup (set `setup_failure` to detect it), or that ran out of time. Neither counts as the test noticing. |
+| `known`, `known_but_clean` | The `[known]` table from the config (test → reason; `--fail-on` leaves these tests out), and the listed tests that no longer have any finding. |
 
 Tell the user, most important first: vacuous tests, stand-ins the whole suite accepts, the
 channels no test checks, verdict changes. For each, suggest the smallest test change that would

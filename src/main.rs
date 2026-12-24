@@ -200,7 +200,9 @@ fn run_check(a: CheckArgs) {
         summary[key].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect()
     };
     let mut problems = Vec::new();
-    let vacuous = names("vacuous");
+    // tests under [known] have been looked at: they do not fail a run
+    let known = summary["known"].as_object().cloned().unwrap_or_default();
+    let vacuous: Vec<String> = names("vacuous").into_iter().filter(|t| !known.contains_key(t)).collect();
     if a.fail_on != "none" && !vacuous.is_empty() {
         problems.push(format!("{} with every stand-in: {}", plural(vacuous.len()), vacuous.join(", ")));
     }

@@ -60,6 +60,7 @@ Check the config first with one test and `--repeat 1`. If no test passes on the 
 | `failing`, `flaky` | Tests left out because they did not pass twice on the accepted program. |
 | `ignored_changes.<probe>.<test>` | What a probe changed that the test ignored: which call of the program, or which file. Quote it when suggesting a fix. |
 | `rejected_in_setup`, `standin_timeouts` | Stand-ins a test rejected only in the harness's setup (set `setup_failure` to detect it), or that ran out of time. Neither counts as the test noticing. |
+| `known`, `known_but_clean` | The `[known]` table from the config (test → reason; `--fail-on` leaves these tests out), and the listed tests that no longer have any finding. |
 
 `checkup.md` in the output folder has the full table. When suggesting fixes, propose test changes
 that make each ignored probe noticed, e.g. compare stderr, check the exact exit code, or check
