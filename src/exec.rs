@@ -32,6 +32,43 @@ pub struct Outcome {
     /// The last characters of stdout and stderr together.
     pub log: String,
     pub seconds: f64,
+    /// Whether the whole output matched the pattern given to `execute_matching`.
+    pub matched: bool,
+}
+
+/// Set in the environment of every command run here, with a value unique to that run, so that what the
+/// command leaves behind can be found even after it left the session (a daemon, a `setsid` child).
+pub const RUN_MARK: &str = "ASSAY_RUN";
+
+/// Kill every process that carries this run's mark. Linux only: elsewhere the session kill has to do.
+fn kill_marked(token: &str) {
+    #[cfg(target_os = "linux")]
+    {
+        let needle = format!("{RUN_MARK}={token}\0");
+        let me = std::process::id();
+        // a process can fork while its parent is being killed: sweep until nothing is left
+        for _ in 0..5 {
+            let mut found = false;
+            let Ok(entries) = fs::read_dir("/proc") else { return };
+            for e in entries.flatten() {
+                let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
+                if pid == me {
+                    continue;
+                }
+                let Ok(env) = fs::read(e.path().join("environ")) else { continue };
+                if env.windows(needle.len()).any(|w| w == needle.as_bytes()) {
+                    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+                    found = true;
+                }
+            }
+            if !found {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = token;
 }
 
 /// Split a command template like a POSIX shell and fill `{name}` fields; `{{` and `}}` are braces.
@@ -72,8 +109,19 @@ pub fn tail(text: &str, chars: usize) -> String {
 }
 
 pub fn execute(command: &str, timeout: f64, cwd: Option<&Path>, values: &[(&str, &str)]) -> Outcome {
+    execute_matching(command, timeout, cwd, values, None)
+}
+
+/// `execute`, and whether the command's whole output (not only its tail) matches `pattern`.
+pub fn execute_matching(
+    command: &str,
+    timeout: f64,
+    cwd: Option<&Path>,
+    values: &[(&str, &str)],
+    pattern: Option<&regex::Regex>,
+) -> Outcome {
     let began = Instant::now();
-    let failed = |log: String| Outcome { code: Some(127), log, seconds: 0.0 };
+    let failed = |log: String| Outcome { code: Some(127), log, seconds: 0.0, matched: false };
     let args = match render(command, values) {
         Ok(a) if !a.is_empty() => a,
         Ok(_) => return failed(format!("empty command `{command}`")),
@@ -90,8 +138,9 @@ pub fn execute(command: &str, timeout: f64, cwd: Option<&Path>, values: &[(&str,
         (Ok(a), Ok(b)) => (a, b),
         _ => return failed("cannot duplicate the log file".into()),
     };
+    let token = format!("{}-{}", std::process::id(), LOGS.fetch_add(1, Ordering::Relaxed));
     let mut cmd = Command::new(&args[0]);
-    cmd.args(&args[1..]).stdin(Stdio::null()).stdout(out).stderr(err);
+    cmd.args(&args[1..]).stdin(Stdio::null()).stdout(out).stderr(err).env(RUN_MARK, &token);
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
@@ -129,11 +178,14 @@ pub fn execute(command: &str, timeout: f64, cwd: Option<&Path>, values: &[(&str,
         std::thread::sleep(pause);
         pause = (pause * 2).min(Duration::from_millis(20));
     };
-    unsafe { libc::kill(-group, libc::SIGKILL) }; // whatever it left running
+    unsafe { libc::kill(-group, libc::SIGKILL) }; // whatever it left running in its session
+    kill_marked(&token); // and outside it
     let mut bytes = Vec::new();
     let mut file: File = file;
     let _ = std::io::Seek::rewind(&mut file).and_then(|_| file.read_to_end(&mut bytes));
-    Outcome { code, log: tail(&String::from_utf8_lossy(&bytes), 1500), seconds: began.elapsed().as_secs_f64() }
+    let text = String::from_utf8_lossy(&bytes);
+    let matched = pattern.is_some_and(|p| p.is_match(&text));
+    Outcome { code, log: tail(&text, 1500), seconds: began.elapsed().as_secs_f64(), matched }
 }
 
 pub fn round2(x: f64) -> f64 {
@@ -199,5 +251,37 @@ pub fn capture(args: &[String], cwd: Option<&Path>, timeout: f64, stdin: Option<
         Some(s) if s.success() => Ok(out),
         Some(s) => Err(format!("`{}` exited with {s}:\n{}{}", args.join(" "), text(&out), text(&err))),
         None => Err(format!("`{}` took longer than {timeout} seconds", args.join(" "))),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    fn alive(pid: &str) -> bool {
+        // a killed orphan may linger as a zombie until init reaps it
+        fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|s| s.rsplit(')').next().is_some_and(|rest| !rest.trim_start().starts_with('Z')))
+    }
+
+    #[test]
+    fn what_a_command_leaves_behind_is_killed() {
+        let d = crate::TempDir::new("assay-exec-").unwrap();
+        let pidfile = d.path().join("pid");
+        let p = pidfile.display().to_string();
+        for (script, timeout) in [("setsid sleep 300 & echo $! > {p}", 10.0), ("setsid sleep 300 & echo $! > {p}; sleep 30", 0.5)] {
+            let _ = fs::remove_file(&pidfile);
+            let o = execute(&format!("sh -c '{script}'"), timeout, None, &[("p", &p)]);
+            let pid = fs::read_to_string(&pidfile).unwrap().trim().to_string();
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!alive(&pid), "{script}: process {pid} outlived the run ({:?})", o.code);
+        }
+    }
+
+    #[test]
+    fn matches_the_whole_output() {
+        let pattern = regex::Regex::new("(?m)^first$").unwrap();
+        let o = execute_matching("sh -c 'echo first; head -c 5000 /dev/zero | tr \"\\0\" x'", 10.0, None, &[], Some(&pattern));
+        assert!(o.matched && !o.log.contains("first"));
     }
 }
