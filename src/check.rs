@@ -481,8 +481,16 @@ pub fn markdown(result: &Value) -> String {
         ("files", "write a corrupted file"),
     ];
     for (m, label) in labels.into_iter().filter(|(m, _)| probes.iter().any(|p| p == m)) {
+        let other = |v: &str| rows.iter().filter(|r| r.baseline == "pass" && r.probe(m) == Some(v)).count();
+        let mut extra = String::new();
+        if other("setup") > 0 {
+            extra += &format!(" In {} the harness's setup failed first.", plural(other("setup"), "more test", "more tests"));
+        }
+        if other("timeout") > 0 {
+            extra += &format!(" {} timed out.", plural(other("timeout"), "more test", "more tests"));
+        }
         l.push(format!(
-            "  - **{} of {}** that made the program {label} did not notice.",
+            "  - **{} of {}** that made the program {label} did not notice.{extra}",
             list(&s["ignored"][m]),
             s["exercised"][m]
         ));
@@ -704,13 +712,25 @@ pub fn text(result: &Value, report: &Path) -> String {
     for (m, label) in labels.into_iter().filter(|(m, _)| probes.iter().any(|p| p == m)) {
         let ignored = strings(&s["ignored"][m]);
         let made = s["exercised"][m].as_u64().unwrap_or(0);
-        let line = if made == 0 {
-            format!("  {label:<32}no test made it happen")
+        let mut line = if made == 0 {
+            format!("  {label:<32}no test reached its checks with it")
         } else if (1..=3).contains(&ignored.len()) {
             format!("  {label:<32}{:<10}{}", format!("{} of {made}", ignored.len()), ignored.join(", "))
         } else {
             format!("  {label:<32}{} of {made}", ignored.len())
         };
+        let other = |v: &str| rows.iter().filter(|r| r.baseline == "pass" && r.probe(m) == Some(v)).count();
+        let (setup, timeouts) = (other("setup"), other("timeout"));
+        if setup + timeouts > 0 {
+            let mut parts = Vec::new();
+            if setup > 0 {
+                parts.push(format!("{} failed in setup", plural(setup, "test", "tests")));
+            }
+            if timeouts > 0 {
+                parts.push(format!("{} timed out", plural(timeouts, "test", "tests")));
+            }
+            line.push_str(&format!(" ({})", parts.join(", ")));
+        }
         l.push(line);
     }
     let unwatched = strings(&s["files_not_watched"]);
