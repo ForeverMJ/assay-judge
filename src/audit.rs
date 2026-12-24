@@ -55,7 +55,7 @@ pub fn audit(config: &Value, out: &Path, o: &Options) -> Result<Value, String> {
     let mut everything: Vec<Mutant> = if source_path.extension().is_some_and(|e| e == "py") {
         python::generate(&source)?
     } else {
-        mutate::generate(&source, config["function_pattern"].as_str().unwrap_or(mutate::FUNCTION))?
+        mutate::generate(&source, config["function_pattern"].as_str().unwrap_or(mutate::function_pattern_for(&source_path)))?
     };
     if let Some(fs) = &o.functions {
         everything.retain(|m| fs.contains(&m.function));

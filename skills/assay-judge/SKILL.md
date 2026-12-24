@@ -66,6 +66,8 @@ stdout is a JSON summary (`--json` keeps it JSON even when the shell gives the c
 | `exercised.<probe>` | In how many tests that change was actually made; read `ignored` against it. |
 | `verdict_changes` | Tests whose verdict differs on another build. |
 | `failing`, `flaky` | Tests left out because they did not pass twice on the accepted program. |
+| `ignored_changes.<probe>.<test>` | What a probe changed that the test ignored: which call of the program, or which file. Quote it when suggesting a fix. |
+| `rejected_in_setup`, `standin_timeouts` | Stand-ins a test rejected only in the harness's setup (set `setup_failure` to detect it), or that ran out of time. Neither counts as the test noticing. |
 
 Tell the user, most important first: vacuous tests, stand-ins the whole suite accepts, the
 channels no test checks, verdict changes. For each, suggest the smallest test change that would

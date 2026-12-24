@@ -53,14 +53,14 @@ fn classification() {
         let rows = classify(&result);
         let row = |t: &str| rows.iter().find(|r| r.test == t).unwrap();
         assert_eq!(row("broken").baseline, "fail");
-        assert_eq!(row("vacuous").standin("exit 0"), Some(true));
+        assert_eq!(row("vacuous").standin("exit 0"), Some("pass"));
         assert!(!row("vacuous").never_ran);
         assert!(row("skips").never_ran);
-        assert!(row("skips").standins.iter().all(|s| s.1));
+        assert!(row("skips").standins.iter().all(|s| s.1 == "pass"));
         // the probe can still wait for the program, which still starts with SIGCHLD ignored
         assert_eq!(row("sigchld").probe("status"), Some("noticed"));
-        assert_eq!(row("rejects").standin("exit 1"), Some(true));
-        assert!(row("stdout").standins.iter().all(|s| !s.1));
+        assert_eq!(row("rejects").standin("exit 1"), Some("pass"));
+        assert!(row("stdout").standins.iter().all(|s| s.1 == "fail"));
         assert_eq!(row("status").probe("stdout"), Some("ignored"));
         assert_eq!(row("stdout").probe("stdout"), Some("noticed"));
         assert_eq!(row("rejects").probe("crash"), Some("ignored"));
@@ -80,6 +80,52 @@ fn classification() {
         assert_eq!(s["never_ran_the_program"], json!(["skips"]));
         assert_eq!(s["standins_passed"]["rejects"], json!(["exit 1", "crash"]));
         assert!(report.contains("rejects every stand-in"));
+        // what the probe changed, for the tests that ignored it
+        assert_eq!(s["ignored_changes"]["stdout"]["status"], json!(["call 1: greet x"]));
+        assert!(report.contains("- `status`, stdout: `call 1: greet x`"), "{report}");
+    })
+}
+
+#[test]
+fn timeouts_setup_failures_and_ignored_files() {
+    with_assay_binary(|| {
+        let d = TempDir::new("assay-test-").unwrap();
+        let p = d.path();
+        executable(&p.join("greet"), PROGRAM);
+        let tests = [
+            // waits for an answer that a stand-in never gives
+            ("hangs", "[ \"$(greet x)\" = hello ] || sleep 10"),
+            // a harness that stops before its checks when the program fails
+            ("setup", "greet x >/dev/null || { echo HARNESS SETUP FAILED; exit 1; }\n[ \"$(greet x)\" = hello ]"),
+            // writes a log and a file, and checks neither
+            ("files", "greet x run.log >/dev/null; greet x keep >/dev/null"),
+        ];
+        for (name, body) in tests {
+            fs::write(p.join(format!("{name}.sh")), format!("#!/bin/sh\nPATH=\"$1:$PATH\"\ncd \"$(mktemp -d)\"\n{body}\n")).unwrap();
+        }
+        let config = json!({
+            "program": p.join("greet"), "tests": tests.iter().map(|t| t.0).collect::<Vec<_>>(), "repeat": 1,
+            "run": format!("sh {}/{{test}}.sh {{bin}}", p.display()), "timeout": 2,
+            "setup_failure": "HARNESS SETUP FAILED", "files_ignore": ["*.log"],
+        });
+        let result = check(&config, &p.join("out"), 8, &quiet).unwrap();
+        let rows = classify(&result);
+        let row = |t: &str| rows.iter().find(|r| r.test == t).unwrap();
+        assert!(row("hangs").standins.iter().all(|s| s.1 == "timeout"), "{:?}", row("hangs").standins);
+        assert_eq!(row("hangs").probe("stdout"), Some("timeout"));
+        assert_eq!(row("setup").standin("exit 1"), Some("setup"));
+        assert_eq!(row("setup").standin("crash"), Some("setup"));
+        assert_eq!(row("setup").standin("exit 0"), Some("fail"));
+        assert_eq!(row("setup").probe("status"), Some("setup"));
+        let s = summary(&result);
+        // neither a timeout nor a setup failure is a rejection, nor a pass
+        assert_eq!(s["vacuous"], json!([]));
+        assert_eq!(s["standin_timeouts"]["hangs"], json!(["exit 0", "exit 1", "crash", "echo stdin"]));
+        assert_eq!(s["rejected_in_setup"]["setup"], json!(["exit 1", "crash"]));
+        assert_eq!(s["ignored_changes"]["files"]["files"], json!(["keep (written by call 2: greet x keep)"]));
+        let report = markdown(&result);
+        assert!(report.contains("2 stand-in rejections happened in the harness's setup"), "{report}");
+        assert!(report.contains("4 stand-in runs ran out of time"), "{report}");
     })
 }
 

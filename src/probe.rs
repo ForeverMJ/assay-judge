@@ -3,8 +3,9 @@
 //!
 //! - a stand-in: `exit 0`, `exit 1`, `crash` (SIGSEGV) or `echo stdin`;
 //! - a probe that runs the real program (`.assay/real/NAME`) and changes one thing a judge could
-//!   observe. When the change is actually made, the mode is appended to `.assay/log`, so the checkup
-//!   can tell "the test ignored it" from "nothing to change".
+//!   observe. When the change is actually made, a line `MODE<TAB>WHAT` is appended to `.assay/log`
+//!   (which call, or which file), so the checkup can tell "the test ignored it" from "nothing to
+//!   change", and say what was changed.
 //!
 //! Every start appends to `.assay/calls`, so the checkup can tell a test that never ran the program
 //! from one that ran it and looked at nothing.
@@ -24,7 +25,7 @@
 //!   exit-code  fail with a different code (n becomes n + 1)
 //!   crash      die from SIGSEGV instead of exiting with a failure code
 //!   files      append a byte to each file the program created or changed under the working
-//!              directory or named on its command line
+//!              directory or named on its command line, except those `.assay/ignore` names
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
@@ -104,10 +105,59 @@ fn stat(m: &fs::Metadata) -> Stat {
     (m.size(), m.mtime(), m.mtime_nsec(), m.ino())
 }
 
-/// Size, mtime and inode of regular files under the working directory (depth 3) and named in args.
-fn snapshot(args: &[OsString]) -> (HashMap<PathBuf, Stat>, bool) {
+/// A shell-style pattern for paths, as in .gitignore: one without a slash matches a file name at any
+/// depth, one with a slash the path from the working directory; `**` crosses folders, `*` and `?` do not.
+pub fn glob(pattern: &str) -> Result<regex::Regex, String> {
+    let p = pattern.trim();
+    let p = if p.ends_with('/') { format!("{p}**") } else { p.to_string() };
+    let anchored = p.contains('/');
+    let p = p.trim_start_matches('/');
+    let mut re = String::from(if anchored { "^" } else { "(^|/)" });
+    let mut chars = p.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '*' if chars.peek() == Some(&'*') => {
+                chars.next();
+                if chars.peek() == Some(&'/') {
+                    chars.next();
+                    re.push_str("(.*/)?");
+                } else {
+                    re.push_str(".*");
+                }
+            }
+            '*' => re.push_str("[^/]*"),
+            '?' => re.push_str("[^/]"),
+            c => re.push_str(&regex::escape(&c.to_string())),
+        }
+    }
+    re.push('$');
+    regex::Regex::new(&re).map_err(|e| format!("bad pattern {pattern:?}: {e}"))
+}
+
+/// The patterns in `.assay/ignore`, one per line.
+fn ignore_list(dir: &Path) -> Vec<regex::Regex> {
+    fs::read_to_string(dir.join(".assay").join("ignore"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .filter_map(|l| glob(l).ok())
+        .collect()
+}
+
+/// A path as the patterns see it: from the working directory when under it, else absolute.
+fn shown(cwd: &Path, p: &Path) -> String {
+    p.strip_prefix(cwd).unwrap_or(p).to_string_lossy().into_owned()
+}
+
+/// Size, mtime and inode of regular files under the working directory (depth 3) and named in args,
+/// leaving out the ignored ones.
+fn snapshot(args: &[OsString], ignore: &[regex::Regex]) -> (HashMap<PathBuf, Stat>, bool) {
     let mut seen = HashMap::new();
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    let skip = |p: &Path| {
+        let s = shown(&cwd, p);
+        ignore.iter().any(|r| r.is_match(&s))
+    };
     if cwd != Path::new("/") {
         let mut stack = vec![(cwd.clone(), 0usize)];
         while let Some((dir, depth)) = stack.pop() {
@@ -121,9 +171,12 @@ fn snapshot(args: &[OsString]) -> (HashMap<PathBuf, Stat>, bool) {
                     meta.is_dir()
                 };
                 if is_dir {
-                    if !meta.file_type().is_symlink() && depth < 3 {
+                    if !meta.file_type().is_symlink() && depth < 3 && !skip(&path) && !skip(&path.join("")) {
                         stack.push((path, depth + 1));
                     }
+                    continue;
+                }
+                if skip(&path) {
                     continue;
                 }
                 if seen.len() >= MAX_FILES {
@@ -135,6 +188,9 @@ fn snapshot(args: &[OsString]) -> (HashMap<PathBuf, Stat>, bool) {
     }
     for a in args {
         let p = absolute(&cwd, Path::new(a));
+        if skip(&p) {
+            continue;
+        }
         if let (Ok(l), Ok(m)) = (fs::symlink_metadata(&p), fs::metadata(&p)) {
             if m.is_file() {
                 seen.insert(p, stat(&l));
@@ -161,9 +217,12 @@ fn absolute(cwd: &Path, p: &Path) -> PathBuf {
 }
 
 pub fn run(dir: &Path, mode: &str) -> ! {
-    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(dir.join(".assay").join("calls")) {
+    let calls = dir.join(".assay").join("calls");
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&calls) {
         let _ = f.write_all(b"1");
     }
+    // which start of the program this is, counted over the whole test
+    let call = fs::metadata(&calls).map(|m| m.len()).unwrap_or(1);
     let pipe = if PIPE_IGNORED.load(Ordering::Relaxed) { libc::SIG_IGN } else { libc::SIG_DFL };
     unsafe { libc::signal(libc::SIGPIPE, pipe) };
     match mode {
@@ -175,20 +234,27 @@ pub fn run(dir: &Path, mode: &str) -> ! {
             let ok = std::io::copy(&mut i, &mut o).and_then(|_| o.flush()).is_ok();
             std::process::exit(if ok { 0 } else { 1 })
         }
-        _ => probe(dir, mode.strip_prefix("probe ").unwrap_or(mode)),
+        _ => probe(dir, mode.strip_prefix("probe ").unwrap_or(mode), call),
     }
 }
 
-fn probe(dir: &Path, mode: &str) -> ! {
+fn probe(dir: &Path, mode: &str, call: u64) -> ! {
     let exe = std::env::current_exe().unwrap_or_default();
     let name = exe.file_name().unwrap_or_default().to_owned();
     let real = dir.join(".assay").join("real").join(&name);
     let mut argv = std::env::args_os();
     let arg0 = argv.next().unwrap_or_else(|| name.clone());
     let args: Vec<OsString> = argv.collect();
-    let mut changed: Vec<&str> = Vec::new();
-
-    let before = (mode == "files").then(|| snapshot(&args));
+    let mut changed: Vec<String> = Vec::new();
+    let mut invocation = format!("call {call}: {}", Path::new(&arg0).file_name().unwrap_or(&arg0).to_string_lossy());
+    for a in &args {
+        invocation.push(' ');
+        invocation.push_str(&a.to_string_lossy());
+    }
+    let invocation: String = invocation.chars().take(100).collect::<String>().replace(['\t', '\n'], " ");
+    let what = |m: &str| format!("{m}\t{invocation}");
+    let ignore = if mode == "files" { ignore_list(dir) } else { Vec::new() };
+    let before = (mode == "files").then(|| snapshot(&args, &ignore));
     let pipe = |captured: bool| if captured { Stdio::piped() } else { Stdio::inherit() };
     // with SIGCHLD ignored the child is reaped at once and cannot be waited for; it still inherits
     // the ignored SIGCHLD, as it would have without the probe
@@ -235,35 +301,36 @@ fn probe(dir: &Path, mode: &str) -> ! {
     match mode {
         "stdout" if !out.is_empty() => {
             out.clear();
-            changed.push(mode);
+            changed.push(what(mode));
         }
         "stderr" if !err.is_empty() => {
             err.clear();
-            changed.push(mode);
+            changed.push(what(mode));
         }
         "status" => {
             code = if code == 0 { 1 } else { 0 };
-            changed.push(mode);
+            changed.push(what(mode));
         }
         "exit-code" if code > 0 => {
             code = if code < 255 { code + 1 } else { 254 };
-            changed.push(mode);
+            changed.push(what(mode));
         }
         "crash" if code > 0 => {
             code = -libc::SIGSEGV;
-            changed.push(mode);
+            changed.push(what(mode));
         }
         "files" => {
-            let (after, complete) = snapshot(&args);
+            let (after, complete) = snapshot(&args, &ignore);
             let (before, before_complete) = before.unwrap();
             if !(before_complete && complete) {
-                changed.push("files-too-many");
+                changed.push(format!("files-too-many\t{invocation}"));
             }
+            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
             for (path, s) in &after {
                 if before.get(path) != Some(s) {
                     if let Ok(mut f) = OpenOptions::new().append(true).open(path) {
                         if f.write_all(b"#").is_ok() {
-                            changed.push(mode);
+                            changed.push(format!("{mode}\t{} (written by {invocation})", shown(&cwd, path)));
                         }
                     }
                 }
@@ -273,7 +340,7 @@ fn probe(dir: &Path, mode: &str) -> ! {
     }
 
     if !changed.is_empty() {
-        let set: BTreeSet<&str> = changed.into_iter().collect();
+        let set: BTreeSet<String> = changed.into_iter().collect();
         let text: String = set.into_iter().map(|m| format!("{m}\n")).collect();
         if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(dir.join(".assay").join("log")) {
             let _ = f.write_all(text.as_bytes());
@@ -297,4 +364,20 @@ fn probe(dir: &Path, mode: &str) -> ! {
         die(-code)
     }
     std::process::exit(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::glob;
+
+    #[test]
+    fn ignore_patterns() {
+        let m = |p: &str, path: &str| glob(p).unwrap().is_match(path);
+        assert!(m("*.log", "server.log") && m("*.log", "logs/a/server.log") && !m("*.log", "server.log.gz"));
+        assert!(m("build/", "build/") && m("build/", "build/x/y.o") && !m("build/", "src/build/x"));
+        assert!(m("tmp/*.txt", "tmp/a.txt") && !m("tmp/*.txt", "tmp/a/b.txt"));
+        assert!(m("data/**/*.csv", "data/a.csv") && m("data/**/*.csv", "data/x/y/a.csv"));
+        assert!(m("/out", "out") && !m("/out", "sub/out") && m("out", "sub/out"));
+        assert!(m("file?.bin", "file1.bin") && !m("file?.bin", "file10.bin"));
+    }
 }

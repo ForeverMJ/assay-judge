@@ -7,7 +7,7 @@
 //!   exit code, a crash instead of a failure, written files): a test that still passes never looked at it;
 //! - other builds of the same program (another compiler, another profile, the original): a test whose
 //!   verdict changes depends on more than the program's source.
-use crate::exec::{capture, execute, round2, tail};
+use crate::exec::{capture, round2, tail};
 use crate::pool::map_ordered;
 use crate::probe::{MARK, MAX_FILES, MODES, STANDINS};
 use crate::sha256_hex;
@@ -20,7 +20,8 @@ fn place(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(|_| ()))
 }
 
-fn tests_of(config: &Value, base: &Path, timeout: f64) -> Result<Vec<String>, String> {
+/// The test names: the config's list, or what its tests command prints.
+pub fn tests_of(config: &Value, base: &Path, timeout: f64) -> Result<Vec<String>, String> {
     if let Some(list) = config["tests"].as_array() {
         return Ok(list.iter().map(|t| t.as_str().map(str::to_string).unwrap_or_else(|| t.to_string())).collect());
     }
@@ -77,6 +78,19 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
             MODES.iter().copied().filter(|m| chosen.contains(m)).collect()
         }
     };
+    let ignore: Vec<String> = config["files_ignore"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| v.as_str().map(str::to_string).ok_or(format!("files_ignore takes strings, not {v}")))
+        .collect::<Result<_, _>>()?;
+    for g in &ignore {
+        crate::probe::glob(g)?;
+    }
+    let setup_failure = match config["setup_failure"].as_str() {
+        Some(p) => Some(regex::Regex::new(p).map_err(|e| format!("setup_failure: {e}"))?),
+        None => None,
+    };
     let tests = tests_of(config, &base, timeout)?;
     let work = out.join("work");
     let _ = fs::remove_dir_all(&work);
@@ -106,6 +120,9 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
                     if job.kind == "probe" {
                         fs::create_dir_all(hidden.join("real"))?;
                         place(&program, &hidden.join("real").join(&name))?;
+                        if !ignore.is_empty() {
+                            fs::write(hidden.join("ignore"), ignore.join("\n") + "\n")?;
+                        }
                     }
                     let mode = if job.kind == "probe" { format!("probe {}", job.what) } else { job.what.clone() };
                     fs::write(hidden.join("mode"), format!("{MARK}\n{mode}\n"))?;
@@ -114,23 +131,41 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
             }
         })();
         let (b, t) = (bindir.display().to_string(), job.test.clone());
+        // a rejection in the harness's own setup says nothing about the test's checks
+        let pattern = if job.kind == "real" { None } else { setup_failure.as_ref() };
         let r = match prepared {
-            Ok(()) => execute(&run_command, timeout, Some(&base), &[("bin", &b), ("test", &t)]),
-            Err(e) => crate::exec::Outcome { code: Some(127), log: format!("cannot prepare {}: {e}", bindir.display()), seconds: 0.0 },
+            Ok(()) => crate::exec::execute_matching(&run_command, timeout, Some(&base), &[("bin", &b), ("test", &t)], pattern),
+            Err(e) => crate::exec::Outcome { code: Some(127), log: format!("cannot prepare {}: {e}", bindir.display()), seconds: 0.0, matched: false },
         };
         // the stand-ins and probes note every start; the accepted program and the variants are not wrapped
         let ran = (job.kind != "real").then(|| hidden.join("calls").exists());
-        let mut applied: Vec<String> = if job.kind == "probe" {
-            fs::read_to_string(hidden.join("log")).unwrap_or_default().split_whitespace().map(str::to_string).collect()
+        // each line of the probe's log is MODE<TAB>what was changed
+        let lines: Vec<(String, String)> = if job.kind == "probe" {
+            fs::read_to_string(hidden.join("log"))
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(|l| {
+                    let (m, w) = l.split_once('\t').unwrap_or((l, ""));
+                    (m.to_string(), w.to_string())
+                })
+                .collect()
         } else {
             vec![]
         };
+        let mut applied: Vec<String> = lines.iter().map(|l| l.0.clone()).collect();
         applied.sort();
         applied.dedup();
+        let mut changes: Vec<String> =
+            lines.iter().filter(|l| l.0 == job.what && !l.1.is_empty()).map(|l| l.1.clone()).collect();
+        changes.sort();
+        changes.dedup();
+        changes.truncate(20);
         let _ = fs::remove_dir_all(&folder);
         json!({
             "test": job.test, "kind": job.kind, "what": job.what, "exit": r.code,
-            "seconds": round2(r.seconds), "applied": applied, "ran": ran,
+            "seconds": round2(r.seconds), "applied": applied, "changes": changes, "ran": ran,
+            "setup": r.code != Some(0) && r.matched,
             "log": if r.code != Some(0) { tail(&r.log, 400) } else { String::new() },
         })
     };
@@ -185,6 +220,7 @@ pub fn check(config: &Value, out: &Path, jobs: usize, progress: &(dyn Fn(&str) +
     let result = json!({
         "name": config["name"].as_str().unwrap_or(&name), "program": program.display().to_string(),
         "programSha256": digest, "variants": vmap, "run": run_command, "repeat": repeat, "probes": probes,
+        "files_ignore": ignore, "setup_failure": config["setup_failure"],
         "tests": tests, "records": records,
     });
     fs::write(out.join("check.json"), serde_json::to_string_pretty(&result).unwrap()).map_err(|e| e.to_string())?;
@@ -196,13 +232,16 @@ pub struct Row {
     pub baseline: &'static str,
     /// No stand-in was ever started: the test skipped itself or ran something else.
     pub never_ran: bool,
-    pub standins: Vec<(String, bool)>,
+    /// Per stand-in: "pass", "fail", "timeout", or "setup" (rejected in the harness's setup).
+    pub standins: Vec<(String, &'static str)>,
     pub probes: Vec<(String, &'static str)>,
+    /// Per probe the test ignored: what was changed (which call, which file).
+    pub ignored_changes: Vec<(String, Vec<String>)>,
     pub variants: Vec<(String, bool)>,
 }
 
 impl Row {
-    pub fn standin(&self, s: &str) -> Option<bool> {
+    pub fn standin(&self, s: &str) -> Option<&'static str> {
         self.standins.iter().find(|x| x.0 == s).map(|x| x.1)
     }
     pub fn probe(&self, m: &str) -> Option<&'static str> {
@@ -230,12 +269,22 @@ pub fn classify(result: &Value) -> Vec<Row> {
         };
         let standin_runs: Vec<&&Value> = rs.iter().filter(|r| r["kind"] == "standin").collect();
         let never_ran = !standin_runs.is_empty() && standin_runs.iter().all(|r| r["ran"] == false);
-        let mut row = Row { test: s(t), baseline, never_ran, standins: vec![], probes: vec![], variants: vec![] };
+        let mut row =
+            Row { test: s(t), baseline, never_ran, standins: vec![], probes: vec![], ignored_changes: vec![], variants: vec![] };
         for r in &rs {
             if r["kind"] == "real" && r["what"] != "accepted" {
                 row.variants.push((s(&r["what"]), r["exit"] == 0));
             } else if r["kind"] == "standin" {
-                row.standins.push((s(&r["what"]), r["exit"] == 0));
+                let verdict = if r["exit"] == 0 {
+                    "pass"
+                } else if r["exit"].is_null() {
+                    "timeout"
+                } else if r["setup"] == true {
+                    "setup"
+                } else {
+                    "fail"
+                };
+                row.standins.push((s(&r["what"]), verdict));
             }
         }
         let probe = |m: &str| rs.iter().find(|r| r["kind"] == "probe" && r["what"] == m);
@@ -255,9 +304,17 @@ pub fn classify(result: &Value) -> Vec<Row> {
                     "not exercised"
                 } else if r["exit"] == 0 {
                     "ignored"
+                } else if r["exit"].is_null() {
+                    "timeout"
+                } else if r["setup"] == true {
+                    "setup"
                 } else {
                     "noticed"
                 };
+                if verdict == "ignored" {
+                    let changes = r["changes"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(str::to_string));
+                    row.ignored_changes.push((m.to_string(), changes.collect()));
+                }
                 row.probes.push((m.to_string(), verdict));
             }
         }
@@ -272,17 +329,17 @@ pub fn summary(result: &Value) -> Value {
     let passing: Vec<&Row> = rows.iter().filter(|r| r.baseline == "pass").collect();
     let names = |rs: Vec<&Row>| rs.iter().map(|r| r.test.clone()).collect::<Vec<_>>();
     let vacuous: Vec<&Row> =
-        passing.iter().copied().filter(|r| !r.standins.is_empty() && r.standins.iter().all(|s| s.1)).collect();
+        passing.iter().copied().filter(|r| !r.standins.is_empty() && r.standins.iter().all(|s| s.1 == "pass")).collect();
     let vacuous_names = names(vacuous.clone());
     let trivial: Vec<&Row> = passing
         .iter()
         .copied()
-        .filter(|r| r.standins.iter().any(|s| s.1) && !vacuous_names.contains(&r.test))
+        .filter(|r| r.standins.iter().any(|s| s.1 == "pass") && !vacuous_names.contains(&r.test))
         .collect();
     let accepted: Vec<&str> = STANDINS
         .iter()
         .copied()
-        .filter(|x| !passing.is_empty() && !passing.iter().any(|r| r.standin(x) == Some(false)))
+        .filter(|x| !passing.is_empty() && !passing.iter().any(|r| r.standin(x).is_some_and(|v| v != "pass")))
         .collect();
     let mut ignored = Map::new();
     let mut exercised = Map::new();
@@ -299,11 +356,22 @@ pub fn summary(result: &Value) -> Value {
         }
     }
     let never_ran: Vec<&Row> = passing.iter().copied().filter(|r| r.never_ran).collect();
-    let mut standins_passed = Map::new();
+    let by_verdict = |verdict: &str| {
+        let mut m = Map::new();
+        for r in &passing {
+            let these: Vec<&String> = r.standins.iter().filter(|s| s.1 == verdict).map(|s| &s.0).collect();
+            if !these.is_empty() {
+                m.insert(r.test.clone(), json!(these));
+            }
+        }
+        m
+    };
+    let standins_passed = by_verdict("pass");
+    let mut ignored_changes = Map::new();
     for r in &passing {
-        let passed: Vec<&String> = r.standins.iter().filter(|s| s.1).map(|s| &s.0).collect();
-        if !passed.is_empty() {
-            standins_passed.insert(r.test.clone(), json!(passed));
+        for (m, changes) in r.ignored_changes.iter().filter(|c| !c.1.is_empty()) {
+            let entry = ignored_changes.entry(m.clone()).or_insert_with(|| json!({}));
+            entry[r.test.as_str()] = json!(changes);
         }
     }
     let unwatched: Vec<&Row> = passing.iter().copied().filter(|r| r.probe("files") == Some("too many files")).collect();
@@ -315,6 +383,8 @@ pub fn summary(result: &Value) -> Value {
         "matched_by_a_standin": names(trivial), "standins_passed": standins_passed,
         "standins_the_suite_accepts": accepted, "ignored": ignored, "exercised": exercised,
         "verdict_changes": changes, "probes": probes_of(result), "files_not_watched": names(unwatched),
+        "standin_timeouts": by_verdict("timeout"), "rejected_in_setup": by_verdict("setup"),
+        "ignored_changes": ignored_changes,
     })
 }
 
@@ -385,8 +455,23 @@ pub fn markdown(result: &Value) -> String {
                 accepted.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", ")
             )
         },
-        "- Probes (each line counts the tests in which that change was actually made):".into(),
     ];
+    let count = |key: &str| s[key].as_object().map(|m| m.values().map(|v| v.as_array().map_or(0, Vec::len)).sum()).unwrap_or(0usize);
+    let (in_setup, timeouts) = (count("rejected_in_setup"), count("standin_timeouts"));
+    if in_setup > 0 {
+        l.push(format!(
+            "- {} happened in the harness's setup (`setup_failure` matched), so they say nothing about the tests' \
+             checks.",
+            plural(in_setup, "stand-in rejection", "stand-in rejections")
+        ));
+    }
+    if timeouts > 0 {
+        l.push(format!(
+            "- {} out of time; they count neither as a pass nor as a rejection.",
+            plural(timeouts, "stand-in run ran", "stand-in runs ran")
+        ));
+    }
+    l.push("- Probes (each line counts the tests in which that change was actually made):".into());
     let labels = [
         ("stdout", "lose its standard output"),
         ("stderr", "lose its error messages"),
@@ -424,9 +509,11 @@ pub fn markdown(result: &Value) -> String {
         String::new(),
         "## Tests".into(),
         String::new(),
-        "Stand-ins: ✗ the test rejected it, **pass** the test accepted it. Probes: ✓ noticed, **ignored** the change \
-         was made and the test still passed, · nothing to change (e.g. the program wrote no stderr), n/a the wrapper \
-         alone broke the test, too many files: too many to watch. *never ran*: no stand-in was started."
+        "Stand-ins: ✗ the test rejected it, **pass** the test accepted it, ✗ setup it failed in the harness's \
+         setup (`setup_failure` matched), timeout it ran out of time. Probes: ✓ noticed, **ignored** the change was \
+         made and the test still passed, · nothing to change (e.g. the program wrote no stderr), n/a the wrapper alone \
+         broke the test, too many files: too many to watch, setup and timeout as for stand-ins. *never ran*: no \
+         stand-in was started."
             .into(),
         String::new(),
         format!("| Test | Baseline | {} | {} |", STANDINS.join(" | "), MODES.join(" | ")),
@@ -436,8 +523,10 @@ pub fn markdown(result: &Value) -> String {
         let mut cells: Vec<String> = STANDINS
             .iter()
             .map(|x| match r.standin(x) {
-                Some(true) => "**pass**".into(),
-                Some(false) => "✗".into(),
+                Some("pass") => "**pass**".into(),
+                Some("fail") => "✗".into(),
+                Some("setup") => "✗ setup".into(),
+                Some(other) => other.into(),
                 None => String::new(),
             })
             .collect();
@@ -475,6 +564,17 @@ pub fn markdown(result: &Value) -> String {
             l.push(format!("| `{}` | {} | {} |", r.test, r.baseline, cells.join(" | ")));
         }
         l.extend([String::new(), "Bold: differs from the accepted program.".into()]);
+    }
+    let ignored: Vec<&Row> = rows.iter().filter(|r| r.baseline == "pass" && r.ignored_changes.iter().any(|c| !c.1.is_empty())).collect();
+    if !ignored.is_empty() {
+        l.extend([String::new(), "## What the probes changed and the tests ignored".into(), String::new()]);
+        for r in ignored {
+            for (m, changes) in r.ignored_changes.iter().filter(|c| !c.1.is_empty()) {
+                let shown: Vec<String> = changes.iter().take(3).map(|c| format!("`{c}`")).collect();
+                let more = if changes.len() > 3 { format!(", and {} more", changes.len() - 3) } else { String::new() };
+                l.push(format!("- `{}`, {m}: {}{more}", r.test, shown.join(", ")));
+            }
+        }
     }
     l.extend([
         String::new(),
@@ -573,6 +673,21 @@ pub fn text(result: &Value, report: &Path) -> String {
     } else {
         format!("The suite as a whole ACCEPTS the stand-in{} {}.", if accepted.len() > 1 { "s" } else { "" }, accepted.join(", "))
     });
+    for (key, what) in [
+        ("rejected_in_setup", "rejected a stand-in only in the harness's setup (setup_failure matched):"),
+        ("standin_timeouts", "ran out of time with a stand-in, counted neither as a pass nor as a rejection:"),
+    ] {
+        let found: Vec<(String, String)> = s[key]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(t, v)| (t.clone(), strings(v).join(", ")))
+            .collect();
+        if !found.is_empty() {
+            l.push(format!("{} {what}", plural(found.len(), "test", "tests")));
+            columns(&mut l, &found, ROWS);
+        }
+    }
 
     // what the probes changed and who noticed
     let labels = [

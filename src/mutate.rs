@@ -8,6 +8,18 @@ use std::sync::OnceLock;
 
 pub const FUNCTION: &str = r"\bfn\s+(\w+)";
 
+/// A C function definition: a name at the start of a line, or after its return type there, then the
+/// parameters and an opening brace (GNU style puts the return type on the line before).
+pub const C_FUNCTION: &str = r"(?m)^(?:[A-Za-z_][\w \t\*]*[ \t\*])?([A-Za-z_]\w*)[ \t]*\([^;{]*\)\s*\{";
+
+/// The function pattern for a source file, from its extension.
+pub fn function_pattern_for(path: &std::path::Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("c" | "h" | "cc" | "cpp" | "cxx" | "hpp") => C_FUNCTION,
+        _ => FUNCTION,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Token {
     pub kind: &'static str,
@@ -262,6 +274,8 @@ pub fn generate(source: &str, function_pattern: &str) -> Result<Vec<Mutant>, Str
             let name = c.iter().skip(1).flatten().find(|g| !g.as_str().is_empty()).or(c.get(0)).unwrap();
             (c.get(0).unwrap().start(), name.as_str().to_string())
         })
+        // `else if (x) {` at the start of a line looks like a definition
+        .filter(|(_, name)| !matches!(name.as_str(), "if" | "while" | "for" | "switch" | "return" | "sizeof" | "do" | "else"))
         .collect();
     let mut found: Vec<Mutant> = Vec::new();
     let mut add = |operator: &str, start: usize, end: usize, replacement: String| {
@@ -376,6 +390,17 @@ mod tests {
         for want in ["a <= 4", "a < 5", "a < 3", "!(a < 4)", "{  }"] {
             assert!(out.iter().any(|o| o.contains(want)), "{want}");
         }
+    }
+
+    #[test]
+    fn c_function_attribution() {
+        let src = "static int\nclamp (int x)\n{\n    if (x < 0) {\n        return 0;\n    }\n    return x + 1;\n}\n\n\
+                   int *twice(const int *p, void (*cb)(int)) {\n    return p + 2;\n}\nint proto(int y);\n";
+        let ms = generate(src, C_FUNCTION).unwrap();
+        let names: HashSet<_> = ms.iter().map(|m| m.function.as_str()).collect();
+        assert_eq!(names, HashSet::from(["clamp", "twice"]));
+        assert_eq!(function_pattern_for(std::path::Path::new("x/m.c")), C_FUNCTION);
+        assert_eq!(function_pattern_for(std::path::Path::new("lib.rs")), FUNCTION);
     }
 
     #[test]
