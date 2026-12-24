@@ -310,6 +310,16 @@ fn run_init(a: InitArgs) {
             } else {
                 println!("A test that passes without starting the program from {{bin}} either skips itself or runs the");
                 println!("program by a fixed path. If all of them do, make the tests use {{bin}} (see `run` in the config).");
+                let lines = init::path_changes(&base);
+                if !lines.is_empty() {
+                    println!("These lines in the tests set PATH, and may put another copy of the program before {{bin}}:");
+                    for l in lines.iter().take(6) {
+                        println!("  {l}");
+                    }
+                    if lines.len() > 6 {
+                        println!("  and {} more", lines.len() - 6);
+                    }
+                }
             }
         }
     }

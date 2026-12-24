@@ -168,6 +168,24 @@ fn init_explains_what_it_cannot_guess() {
     assert!(o.status.success());
 }
 
+/// Tests whose helper puts its own folder first on PATH run another copy of the program; init says where.
+#[test]
+fn init_points_at_the_lines_that_set_path() {
+    let d = assay_judge::TempDir::new("assay-cli-").unwrap();
+    let p = d.path();
+    std::fs::create_dir_all(p.join("tests/libexec")).unwrap();
+    for f in [p.join("greet"), p.join("tests/libexec/greet")] {
+        std::fs::write(&f, "#!/bin/sh\necho hello\n").unwrap();
+        Command::new("chmod").arg("+x").arg(&f).status().unwrap();
+    }
+    std::fs::write(p.join("tests/helper.bash"), "PATH=\"$(dirname \"$0\")/libexec:$PATH\"\n").unwrap();
+    std::fs::write(p.join("tests/hello.sh"), ". \"$(dirname \"$0\")/helper.bash\"\ngreet | grep -q hello\n").unwrap();
+    let o = assay().arg("init").arg(p).args(["--program", "greet"]).output().unwrap();
+    let said = String::from_utf8_lossy(&o.stdout);
+    assert!(said.contains("hello: passes WITHOUT starting the program"), "{said}");
+    assert!(said.contains("tests/helper.bash:1: PATH="), "{said}");
+}
+
 /// pytest tests that call the program by name, where pytest is installed.
 #[test]
 fn init_finds_pytest_tests() {
