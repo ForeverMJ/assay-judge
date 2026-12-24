@@ -1,6 +1,6 @@
 [package]
 name = "assay-judge"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.80"
 description = "Find the tests that would accept a broken program, and measure what a judge fails to notice."

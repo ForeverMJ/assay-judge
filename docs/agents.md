@@ -6,7 +6,7 @@ from a broken one. Assay is a command-line tool; no server or plugin is needed.
 ## Run it
 
 ```sh
-assay check checkup.toml --out checkup
+assay check checkup.toml --out checkup --json
 ```
 
 If `assay` is not installed, install it (ask the user first; it downloads a binary from GitHub releases):
@@ -45,7 +45,7 @@ Check the config first with one test and `--repeat 1`. If no test passes on the 
 
 ## Read the JSON on stdout
 
-Assay prints JSON when stdout is not a terminal, which is the case when an agent runs it through a shell tool. If your tool gives commands a terminal, pass `--json` (version 0.4 and later) or redirect stdout to a file.
+`--json` asks for JSON even if your shell tool gives commands a terminal; without it Assay prints text to a terminal and JSON to anything else.
 
 | Key | Meaning |
 |---|---|

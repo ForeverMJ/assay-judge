@@ -42,7 +42,7 @@ timeout = 60
 ## 3. Run it
 
 ```sh
-"${CLAUDE_PLUGIN_ROOT}/scripts/assay" check checkup.toml --out assay-checkup --jobs 4
+"${CLAUDE_PLUGIN_ROOT}/scripts/assay" check checkup.toml --out assay-checkup --jobs 4 --json
 ```
 
 The first run downloads the assay binary matching this plugin from the project's GitHub releases
@@ -54,7 +54,8 @@ the output of one run; fix the `run` command and try again. Runs on Linux and ma
 
 ## 4. Report
 
-stdout is a JSON summary; `assay-checkup/checkup.md` has the per-test table.
+stdout is a JSON summary (`--json` keeps it JSON even when the shell gives the command a terminal);
+`assay-checkup/checkup.md` has the per-test table.
 
 | Key | Meaning |
 |---|---|
