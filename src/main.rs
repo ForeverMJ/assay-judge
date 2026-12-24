@@ -1,4 +1,4 @@
-use assay_judge::{audit, check, config_value, probe, python, report};
+use assay_judge::{audit, check, config_value, init, probe, python, report};
 use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
 use std::os::unix::process::CommandExt;
@@ -18,6 +18,8 @@ enum Command {
     Check(CheckArgs),
     /// Measure how many single-point changes to the accepted source the judge misses.
     Audit(AuditArgs),
+    /// Look at a project, write a checkup.toml for it, and try the first tests on the program.
+    Init(InitArgs),
     /// Build step for Python sources: write bytes that are equal when two sources compile to the same code.
     NormalizePython { source: PathBuf, output: PathBuf },
 }
@@ -64,6 +66,22 @@ struct CheckArgs {
     /// Print the JSON summary even at a terminal (it is printed whenever stdout is not one)
     #[arg(long)]
     json: bool,
+}
+
+#[derive(Args)]
+struct InitArgs {
+    /// The project's folder
+    #[arg(default_value = ".")]
+    dir: PathBuf,
+    /// The program under test, if it cannot be guessed
+    #[arg(long)]
+    program: Option<PathBuf>,
+    /// Replace an existing checkup.toml
+    #[arg(long)]
+    force: bool,
+    /// Write the config without trying any test
+    #[arg(long)]
+    no_try: bool,
 }
 
 #[derive(Args)]
@@ -254,19 +272,63 @@ fn wants_json(flag: bool) -> bool {
     flag || !std::io::stdout().is_terminal()
 }
 
+fn run_init(a: InitArgs) {
+    let base = std::fs::canonicalize(&a.dir).unwrap_or_else(|e| fail(&a.dir.display().to_string(), e));
+    let path = base.join("checkup.toml");
+    if path.exists() && !a.force {
+        usage(&format!("{} exists; pass --force to replace it", path.display()));
+    }
+    let plan = init::plan(&base, a.program.as_deref()).unwrap_or_else(|e| fail("assay init", e));
+    std::fs::write(&path, &plan.toml).unwrap_or_else(|e| fail(&path.display().to_string(), e));
+    println!("Wrote {}: program {}, {} tests.", path.display(), plan.program, plan.kind);
+    if a.no_try {
+        return;
+    }
+    let mut config = config_value(&plan.toml).unwrap_or_else(|e| fail("the written config", e));
+    config["base"] = json!(base.display().to_string());
+    match init::try_first(&base, &config, 3) {
+        Err(e) => println!("Could not try the tests: {e}\nFix the config and run it again with --force, or edit it by hand."),
+        Ok(results) => {
+            for r in &results {
+                let how = match (r.passed, r.started) {
+                    (true, true) => "passes, and starts the program from {bin}",
+                    (true, false) => "passes WITHOUT starting the program from {bin}",
+                    (false, _) => "FAILS on the program",
+                };
+                println!("  {}: {how}", r.test);
+                if !r.passed {
+                    for line in r.log.lines().rev().take(8).collect::<Vec<_>>().into_iter().rev() {
+                        println!("      {line}");
+                    }
+                }
+            }
+            if results.iter().all(|r| r.passed && r.started) {
+                println!("Next: assay check {} --out checkup", path.display());
+            } else if results.iter().any(|r| !r.passed) {
+                println!("A test that fails on the program usually means the run command finds a different program,");
+                println!("or the tests need to run from another folder. Fix `run` in the config and try again.");
+            } else {
+                println!("A test that passes without starting the program from {{bin}} either skips itself or runs the");
+                println!("program by a fixed path. If all of them do, make the tests use {{bin}} (see `run` in the config).");
+            }
+        }
+    }
+}
+
 fn main() {
     if let Some((dir, mode)) = probe::installed() {
         probe::run(&dir, &mode); // this process stands in for the program under test
     }
     let mut argv: Vec<String> = std::env::args().collect();
     // `assay CONFIG --out DIR` from the first releases means an audit
-    if argv.len() > 1 && !argv[1].starts_with('-') && !["check", "audit", "normalize-python", "help"].contains(&argv[1].as_str()) {
+    if argv.len() > 1 && !argv[1].starts_with('-') && !["check", "audit", "init", "normalize-python", "help"].contains(&argv[1].as_str()) {
         argv.insert(1, "audit".into());
     }
     let cli = Cli::parse_from(&argv);
     match cli.command {
         Command::Check(a) => run_check(a),
         Command::Audit(a) => run_audit(a, &argv[2..]),
+        Command::Init(a) => run_init(a),
         Command::NormalizePython { source, output } => {
             python::normalize(&source, &output).unwrap_or_else(|e| fail("normalize-python", e))
         }

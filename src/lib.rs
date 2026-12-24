@@ -3,6 +3,7 @@
 pub mod audit;
 pub mod check;
 pub mod exec;
+pub mod init;
 pub mod mutate;
 pub mod pool;
 pub mod probe;

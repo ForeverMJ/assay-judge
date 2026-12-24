@@ -120,3 +120,75 @@ fn text_at_a_terminal() {
     let summary: serde_json::Value = serde_json::from_str(j.trim()).unwrap();
     assert_eq!(summary["vacuous"], serde_json::json!(["large-input"]));
 }
+
+/// `assay init` on a copy of the quickstart: same program and tests as the hand-written config.
+#[test]
+fn init_writes_a_config_that_checks() {
+    let d = assay_judge::TempDir::new("assay-cli-").unwrap();
+    let qs = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/quickstart");
+    let p = d.path().join("qs");
+    let ok = Command::new("cp").arg("-r").arg(&qs).arg(&p).status().unwrap();
+    assert!(ok.success());
+    std::fs::remove_file(p.join("checkup.toml")).unwrap();
+    let o = assay().arg("init").arg(&p).output().unwrap();
+    let said = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{said}{}", String::from_utf8_lossy(&o.stderr));
+    assert!(said.contains("counts-lines: passes, and starts the program from {bin}"), "{said}");
+    assert!(said.contains("large-input: passes WITHOUT starting the program"), "{said}");
+    let config = assay_judge::config_value(&std::fs::read_to_string(p.join("checkup.toml")).unwrap()).unwrap();
+    assert_eq!(config["program"], "myuniq"); // named in the tests, unlike myuniq-rewrite
+    let tests: Vec<&str> = config["tests"].as_array().unwrap().iter().map(|t| t.as_str().unwrap()).collect();
+    assert!(!tests.contains(&"common"), "a sourced helper is not a test: {tests:?}");
+    assert_eq!(tests.len(), 6);
+    // a second init leaves the config alone
+    assert_eq!(assay().arg("init").arg(&p).output().unwrap().status.code(), Some(2));
+    let c = assay().arg("check").arg(p.join("checkup.toml")).args(["--out"]).arg(d.path().join("out")).output().unwrap();
+    let summary: serde_json::Value = serde_json::from_slice(&c.stdout).unwrap();
+    assert_eq!(summary["vacuous"], serde_json::json!(["large-input"]));
+}
+
+#[test]
+fn init_explains_what_it_cannot_guess() {
+    let d = assay_judge::TempDir::new("assay-cli-").unwrap();
+    let p = d.path();
+    std::fs::create_dir(p.join("tests")).unwrap();
+    std::fs::write(p.join("tests/a.sh"), "true\n").unwrap();
+    let o = assay().arg("init").arg(p).output().unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("found no executable"));
+    for name in ["one", "two"] {
+        let f = p.join(name);
+        std::fs::write(&f, "#!/bin/sh\n").unwrap();
+        Command::new("chmod").arg("+x").arg(&f).status().unwrap();
+    }
+    let o = assay().arg("init").arg(p).output().unwrap();
+    let e = String::from_utf8_lossy(&o.stderr);
+    assert!(e.contains("several executables could be the program") && e.contains("--program"), "{e}");
+    let o = assay().arg("init").arg(p).args(["--program", "two", "--no-try"]).output().unwrap();
+    assert!(o.status.success());
+}
+
+/// pytest tests that call the program by name, where pytest is installed.
+#[test]
+fn init_finds_pytest_tests() {
+    if !Command::new("python3").args(["-m", "pytest", "--version"]).output().is_ok_and(|o| o.status.success()) {
+        return;
+    }
+    let d = assay_judge::TempDir::new("assay-cli-").unwrap();
+    let p = d.path();
+    std::fs::create_dir(p.join("tests")).unwrap();
+    std::fs::write(p.join("greet"), "#!/bin/sh\necho hello\n").unwrap();
+    Command::new("chmod").arg("+x").arg(p.join("greet")).status().unwrap();
+    std::fs::write(
+        p.join("tests/test_greet.py"),
+        "import subprocess\n\ndef test_says_hello():\n    assert subprocess.run(['greet'], capture_output=True, text=True).stdout == 'hello\\n'\n\n\
+         def test_runs():\n    subprocess.run(['greet'])\n",
+    )
+    .unwrap();
+    let o = assay().arg("init").arg(p).output().unwrap();
+    let said = String::from_utf8_lossy(&o.stdout);
+    assert!(said.contains("pytest tests") && said.contains("test_says_hello: passes"), "{said}");
+    let c = assay().arg("check").arg(p.join("checkup.toml")).args(["--out"]).arg(p.join("out")).output().unwrap();
+    let summary: serde_json::Value = serde_json::from_slice(&c.stdout).unwrap();
+    assert_eq!(summary["vacuous"], serde_json::json!(["tests/test_greet.py::test_runs"]));
+}

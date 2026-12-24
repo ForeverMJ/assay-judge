@@ -56,6 +56,14 @@ The table with every test is in `/tmp/qs/checkup.md`.
 
 ## Check your own tests
 
+Start with `assay init` in the project's folder:
+
+```sh
+assay init            # writes checkup.toml, then runs the first three tests on the program
+```
+
+It looks for the built program (in the folder itself, `target/debug`, `build`, `bin` and the like; when there are several, the one the tests name most) and for tests in `tests/`, `test/` or `t/`: shell scripts (leaving out helpers that other scripts source), bats files, or pytest files. The tests are pointed at the program by putting `{bin}` first on `PATH`. Every guess is a comment in the file. The trial run says, for each test, whether it passes and whether it started the program from `{bin}`; a test that passes without starting it either skips itself or calls the program by a fixed path, and then needs the change described below. Pass `--program PATH` when the guess is wrong. Suites driven by their own runner (zstd's `run.py`, git's test-lib, rsync's `runtests.py`) need a config written by hand.
+
 You need the accepted program, the names of the tests, and a command that runs one test against a folder holding the program. That is either a file:
 
 ```toml
@@ -66,6 +74,8 @@ run = "sh tests/{test}.sh {bin}"         # exit 0 = pass; {bin} = a folder holdi
 timeout = 60
 # probes = ["status", "exit-code", "crash", "files"]   # optional: only these probes (default: all six)
 # command_memory_gib = 8                 # optional: address-space ceiling per test command (default 4, or "none")
+# files_ignore = ["*.log", "tmp/"]       # optional: files the files probe leaves alone (.gitignore-style patterns)
+# setup_failure = "Bail out!|there is no working Git"   # optional: output that marks a failure in the harness's setup
 
 [variants]                               # optional: other builds to compare
 "release" = "target/release/mytool"
@@ -87,6 +97,8 @@ Each test that passes twice on the accepted program is run again:
 - **with stand-ins** in place of the program: one that exits 0, one that exits 1, one that crashes, and one that copies stdin to stdout. If a test passes with every stand-in, it cannot reject anything; the report also says whether it started the program at all, which tells a test that skipped itself from one that ran the program and checked nothing. If the whole suite passes with one of them, the suite cannot tell your program from that stand-in.
 - **with probes**: the real program behind a wrapper that changes one observable thing. The wrapper can drop stdout, drop stderr, flip the exit status, change the failure code, turn a failure into a crash, or corrupt the files the program wrote. A test that still passes never looked at that thing. The wrapper starts the program as it was started itself: by the name it was called by (a link such as `zstdcat` works), with the same ignored signals and signal mask. It adds about 1 ms per call.
 - **with the other builds** you name, such as another compiler, a release profile or the original program. A test whose verdict changes depends on more than the program's source.
+
+Two outcomes are neither a pass nor a rejection. A run that **times out** is reported as a timeout: a test that waits forever for a stand-in's answer has not shown it can reject one. A run whose output matches **`setup_failure`** failed in the harness's own setup, before any of the test's checks ran (git's test-lib, for one, refuses to start without a working `git init`); the report counts these apart, so a suite is not called strong because its setup breaks. When a probe's change goes unnoticed, the report says what it changed: which call of the program (its arguments) or which file.
 
 At a terminal the command prints a short text summary; piped or redirected, or with `--json`, it prints the same findings as JSON for scripts and agents. It writes `checkup.md` and the raw runs (`check.json`) to the output folder. `--fail-on vacuous` (or `suite`) makes it exit 1 when it finds vacuous tests (or stand-ins the whole suite accepts), for any CI system.
 
@@ -133,7 +145,7 @@ assay audit judge.toml --out audit --jobs 4 --limit 600
 ```
 
 - `{source}` is the changed file and `{output}` the binary built from it. Several judges run in order, and a mutant stops at the first rejection.
-- Supported sources: Rust and C. Python sources are parsed by `python3` itself (set `ASSAY_PYTHON` to choose another); use `assay normalize-python {source} {output}` as their build step.
+- Supported sources: Rust and C; mutants are attributed to functions found by `fn` in Rust and by the shape of a C definition in `.c` and `.h` files (set `function_pattern`, a regex whose first group is the name, for anything else). Python sources are parsed by `python3` itself (set `ASSAY_PYTHON` to choose another); use `assay normalize-python {source} {output}` as their build step.
 - `--limit N --seed S` tests a random sample; the same seed picks the same mutants as earlier releases, including the Python ones.
 - Before reporting a survivor, Assay builds it a second time. If that build matches the original binary, it is counted as unchanged; if it differs from the first build, the survivor is excluded as unstable.
 - The audit aborts if a judge rejects the unmodified code or if the build is not reproducible.
@@ -162,8 +174,9 @@ The configurations behind these are in [`subjects/`](subjects/README.md).
 ## Limits
 
 - **Platform and inputs:** Linux and macOS (Linux is what the findings were made on), and command-line programs only. Library migrations need an API-level harness.
-- **What the probes see:** files are watched under the test's working directory (three levels deep, at most 2,000 files; the report says when there were more) and on the command line. Dropping stdout or stderr holds that output until the program exits, so tests that depend on timing show n/a in those two columns, and a program that talks to a peer over its stdout (an rsync server, for example) can hang: leave those probes out with `probes`.
+- **What the probes see:** files are watched under the test's working directory (three levels deep, at most 2,000 files not matched by `files_ignore`; the report says when there were more) and on the command line. Dropping stdout or stderr holds that output until the program exits, so tests that depend on timing show n/a in those two columns, and a program that talks to a peer over its stdout (an rsync server, for example) can hang: leave those probes out with `probes`.
 - **Memory:** each test command runs under 4 GiB of address space unless `command_memory_gib` says otherwise; a suite that allocates more on purpose fails on the accepted program until you raise it.
+- **Leftover processes:** after each run Assay kills the run's session and, on Linux, every process that still carries the run's mark in its environment, so a daemon a test started with its own session does not outlive it. A process that clears its environment escapes this.
 - **Granularity:** every finding is about one test. A suite can still catch a change that one of its tests ignores.
 
 ## Development
