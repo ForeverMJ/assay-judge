@@ -256,6 +256,7 @@ fn no_tests(base: &Path) -> String {
 /// makes the tests find some other copy of the program than the one in {bin}.
 pub fn path_changes(base: &Path) -> Vec<String> {
     let re = regex::Regex::new(r"(^|[;&|]\s*)(export\s+)?PATH=").unwrap();
+    let from_caller = regex::Regex::new(r#"PATH=["']?\$\{?1\}?:"#).unwrap();
     // helpers (files that are not tests) first: what they do, every test does
     let tests: Vec<PathBuf> = layouts(base).into_iter().flat_map(|l| l.files).collect();
     let mut files: Vec<PathBuf> = TEST_DIRS.iter().flat_map(|d| files_in(&base.join(d))).collect();
@@ -266,7 +267,8 @@ pub fn path_changes(base: &Path) -> Vec<String> {
             let Ok(text) = fs::read_to_string(&f) else { continue };
             for (i, line) in text.lines().enumerate() {
                 let l = line.trim();
-                if !l.starts_with('#') && re.is_match(l) {
+                // PATH="$1:$PATH" puts the folder the caller passed first: that is {bin} when `run` passes it
+                if !l.starts_with('#') && re.is_match(l) && !from_caller.is_match(l) {
                     out.push(format!("{}:{}: {}", relative(base, &f), i + 1, l.chars().take(100).collect::<String>()));
                 }
             }

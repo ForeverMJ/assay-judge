@@ -135,6 +135,7 @@ fn init_writes_a_config_that_checks() {
     assert!(o.status.success(), "{said}{}", String::from_utf8_lossy(&o.stderr));
     assert!(said.contains("counts-lines: passes, and starts the program from {bin}"), "{said}");
     assert!(said.contains("large-input: passes WITHOUT starting the program"), "{said}");
+    assert!(!said.contains("common.sh:2"), "PATH=\"$1:$PATH\" puts {{bin}} first, it is not a cause: {said}");
     let config = assay_judge::config_value(&std::fs::read_to_string(p.join("checkup.toml")).unwrap()).unwrap();
     assert_eq!(config["program"], "myuniq"); // named in the tests, unlike myuniq-rewrite
     let tests: Vec<&str> = config["tests"].as_array().unwrap().iter().map(|t| t.as_str().unwrap()).collect();
