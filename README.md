@@ -18,7 +18,7 @@ From the report of `assay check examples/quickstart/checkup.toml --out /tmp/qs`:
 
 On the published acceptance tests of [C2SaferRust](findings/c2saferrust.md), a checkup found that the uniq tests cannot tell uniq from `cat`. Three tests across the seven tools pass whatever program they run, and eight change verdict when the same code is built with a newer compiler.
 
-Status: early (0.4). One static binary for Linux or macOS; nothing else is needed where the tests run.
+Status: early (0.5). One static binary for Linux or macOS; nothing else is needed where the tests run.
 
 ## Install
 
@@ -125,7 +125,7 @@ Then ask, for example, "check whether my tests would catch a broken build of thi
     fail-on: vacuous               # none (default), vacuous, or suite
 ```
 
-The report goes to the job summary. The step's outputs are `summary` (the JSON) and `vacuous` (a count). The action downloads the release binary it is pinned to (`@v0.4.0`), or the latest one for `@main`.
+The report goes to the job summary. The step's outputs are `summary` (the JSON) and `vacuous` (a count). The action downloads the release binary it is pinned to (`@v0.5.0`), or the latest one for `@main`.
 
 ## Measure a judge with mutants
 

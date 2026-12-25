@@ -2,7 +2,7 @@
 name: assay-judge
 description: Check whether a project's tests would also accept a broken program. Runs the tests against do-nothing stand-ins, against the real program with one output channel changed (stdout, stderr, exit status, crash, written files), and against other builds; reports vacuous tests and what each test never looks at. Use when asked how trustworthy a test suite, CI check or migration acceptance check is, or before relying on "all tests pass" for a rewrite or port of a command-line program.
 argument-hint: "[path to the program or the test folder]"
-allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/assay" check *)
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/assay" check *), Bash("${CLAUDE_PLUGIN_ROOT}/scripts/assay" init *)
 ---
 
 # Check a test suite with assay-judge
@@ -29,6 +29,12 @@ If the tests hard-code the program's path, ask the user before changing them; a 
 reads the path from a variable is usually enough.
 
 ## 2. Write `checkup.toml` next to the tests
+
+For shell, bats or pytest tests in `tests/`, `test/` or `t/`, let assay draft it first:
+`"${CLAUDE_PLUGIN_ROOT}/scripts/assay" init <project folder>` (add `--program <path>` if it asks). It writes
+a commented `checkup.toml` and runs the first three tests. A test that "passes WITHOUT starting the program
+from {bin}" runs some other copy: fix `run` (the lines it lists that set `PATH` are the usual cause) and
+run init again with `--force`, or edit the file. Otherwise write it yourself:
 
 ```toml
 program = "target/debug/mytool"          # paths and commands are relative to this file

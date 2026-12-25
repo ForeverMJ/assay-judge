@@ -17,7 +17,7 @@ curl -fsSL https://raw.githubusercontent.com/ForeverMJ/assay-judge/main/install.
 
 ## Write `checkup.toml`
 
-Try `assay init` first (version 0.5 and later). It writes a draft config for shell, bats or pytest tests and runs the first three tests; read its output: a test that "passes WITHOUT starting the program from {bin}" means the run command or the tests need changing. Otherwise write the config yourself:
+Try `assay init` first. It writes a draft config for shell, bats or pytest tests and runs the first three tests; read its output: a test that "passes WITHOUT starting the program from {bin}" means the run command or the tests need changing. Otherwise write the config yourself:
 
 Find three things in the project:
 
